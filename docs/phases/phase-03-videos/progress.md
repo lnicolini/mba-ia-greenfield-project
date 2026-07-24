@@ -41,11 +41,11 @@
 
 ### SI-03.7 — Video Worker (FFmpeg Processing)
 - **Status:** completed
-- **Tests:** no tests (ts-jest cannot resolve @nestjs/typeorm → typeorm → glob → path-scurry ESM chain)
+- **Tests:** 9 passing (unit — all external deps mocked: MinIO client, fluent-ffmpeg, ffprobe)
 - **Observations:**
   - Worker standalone app uses NestFactory.createApplicationContext (no HTTP)
   - Processor handles fGetObject, ffprobe, screenshots, fPutObject, and DB update
-  - Processing logic covered indirectly by VideosService unit tests (queue enqueue) and E2E flow
+  - Unit tests cover: successful path (download, ffprobe metadata, thumbnail, upload, DB update), audio-only stream (null resolution/codec), failure paths (Error rejection, non-Error rejection, ffprobe error), and guarantee DB update before rethrow
 
 ### SI-03.8 — Streaming, Download, and Thumbnail Endpoints
 - **Status:** completed
@@ -66,11 +66,11 @@
 
 ### SI-03.10 — Definition of Done
 - **Status:** completed
-- **Tests:** 163 unit/int + 67 E2E passing, tsc 0 errors
+- **Tests:** 172 unit/int + 67 E2E passing, tsc 0 errors
 - **Observations:**
   - CLAUDE.md updated with Videos section (module, endpoints, worker, infra)
   - library-refs.md created with 6 libraries documented
-  - Worker spec removed: `@nestjs/typeorm` → `typeorm` → `glob` → `path-scurry` ESM chain incompatible with ts-jest; processor logic covered by service unit tests and E2E
+  - Worker processor now has 9 unit tests covering success/failure paths
   - Migration integration test updated to include CreateVideos migration and cleanup enum types
   - Lint has pre-existing warnings in auth files (not introduced by Phase 03)
   - `cleanAllTables` updated to delete from `videos` before `channels` (FK constraint order)
