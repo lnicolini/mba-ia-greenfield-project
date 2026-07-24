@@ -18,6 +18,10 @@ import {
 import type { ConfigType } from '@nestjs/config';
 import storageConfig from '../config/storage.config';
 import queueConfig from '../config/queue.config';
+import {
+  VIDEO_PROCESSING_JOB_NAME,
+  VIDEO_PROCESSING_JOB_OPTIONS,
+} from './videos.constants';
 
 const MAX_FILE_SIZE = 10_737_418_240; // 10 GiB
 
@@ -138,11 +142,15 @@ export class VideosService implements OnModuleInit {
     video.status = 'uploaded';
     const saved = await this.videoRepository.save(video);
 
-    await this.videoQueue.add('process-video', {
-      videoId: saved.id,
-      slug: saved.slug,
-      storageKey: saved.storage_key,
-    });
+    await this.videoQueue.add(
+      VIDEO_PROCESSING_JOB_NAME,
+      {
+        videoId: saved.id,
+        slug: saved.slug,
+        storageKey: saved.storage_key,
+      },
+      VIDEO_PROCESSING_JOB_OPTIONS,
+    );
 
     return saved;
   }
@@ -219,11 +227,15 @@ export class VideosService implements OnModuleInit {
     video.status = 'uploaded';
     const saved = await this.videoRepository.save(video);
 
-    await this.videoQueue.add('process-video', {
-      videoId: saved.id,
-      slug: saved.slug,
-      storageKey: saved.storage_key,
-    });
+    await this.videoQueue.add(
+      VIDEO_PROCESSING_JOB_NAME,
+      {
+        videoId: saved.id,
+        slug: saved.slug,
+        storageKey: saved.storage_key,
+      },
+      VIDEO_PROCESSING_JOB_OPTIONS,
+    );
 
     return saved;
   }

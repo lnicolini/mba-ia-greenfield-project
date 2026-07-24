@@ -10,6 +10,7 @@ import * as fs from 'fs';
 import { Video } from '../videos/entities/video.entity';
 import type { ConfigType } from '@nestjs/config';
 import storageConfig from '../config/storage.config';
+import { VIDEO_PROCESSING_QUEUE } from '../videos/videos.constants';
 import { Inject } from '@nestjs/common';
 
 interface ProcessVideoPayload {
@@ -18,7 +19,7 @@ interface ProcessVideoPayload {
   storageKey: string;
 }
 
-@Processor('video-processing')
+@Processor(VIDEO_PROCESSING_QUEUE)
 export class VideoProcessingProcessor {
   private minioClient: Minio.Client;
 
@@ -46,11 +47,9 @@ export class VideoProcessingProcessor {
     try {
       fs.mkdirSync(tmpDir, { recursive: true });
 
-      await this.minioClient.fGetObject(
-        this.storageConf.bucket,
-        storageKey,
-        videoPath,
-      );
+      await this.videoRepository.update(videoId, { status: 'processing' });
+
+      await this.downloadVideo(storageKey, videoPath);
 
       const metadata = await this.extractMetadata(videoPath);
       const thumbnailKey = `videos/${slug}/thumbnail.jpg`;
@@ -79,6 +78,24 @@ export class VideoProcessingProcessor {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  }
+
+  private downloadVideo(storageKey: string, videoPath: string): Promise<void> {
+    const asError = (err: unknown): Error =>
+      err instanceof Error ? err : new Error(String(err));
+
+    return new Promise((resolve, reject) => {
+      this.minioClient
+        .getObject(this.storageConf.bucket, storageKey)
+        .then((stream) => {
+          const writeStream = fs.createWriteStream(videoPath);
+          stream.pipe(writeStream);
+          writeStream.on('finish', () => resolve());
+          writeStream.on('error', (err) => reject(asError(err)));
+          stream.on('error', (err) => reject(asError(err)));
+        })
+        .catch((err) => reject(asError(err)));
+    });
   }
 
   private extractMetadata(filePath: string): Promise<{

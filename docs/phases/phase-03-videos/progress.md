@@ -67,16 +67,18 @@
 
 ### SI-03.10 — Definition of Done
 - **Status:** completed
-- **Tests:** 179 unit/int + 71 E2E passing, tsc 0 errors
+- **Tests:** 181 unit/int + 71 E2E passing, tsc 0 errors, lint clean on Phase 03 files
 - **Observations:**
   - CLAUDE.md updated with Videos section (module, endpoints, worker, infra)
   - library-refs.md created with 6 libraries documented
   - Worker processor has 9 unit tests covering success/failure paths
+  - Worker processor has 1 integration test (real ffmpeg + MinIO + DB) — `video-processing.processor.integration-spec.ts`
+  - Worker refactored: `fGetObject` → `getObject` + stream piping (more flexible, explicit `processing` status transition before download)
   - VideosService has 7 integration tests (confirmUpload + retryProcessing with real Redis/DB)
   - Migration integration test updated to include CreateVideos + AddVideoIndexes migrations
   - AddVideoIndexes migration adds composite index (channel_id, created_at) and index on status
-  - Lint da Fase 03 corrigido: todos os arquivos do módulo vídeos, worker e testes E2E passam sem erros/warnings
-  - Lint has pre-existing warnings in auth files (not introduced by Phase 03)
+  - Lint da Fase 03 corrigido: todos os arquivos do módulo vídeos, worker e testes E2E passam sem erros/warnings (exit 0)
+  - Lint has pre-existing errors in Phase 02 files (auth, channels, mail, users, common/filters) — out of scope per CLAUDE.md "Scope Limits"; last touched by commits `47b4659`, `2953d69`, `3557916`, `456bf82`
   - `cleanAllTables` updated to delete from `videos` before `channels` (FK constraint order)
   - All 11 test entity arrays updated to include `Video` (required by `Channel.videos` @OneToMany)
   - `retryProcessing` now re-enqueues BullMQ job after status transition
@@ -85,3 +87,6 @@
   - E2E tests: 19 tests covering create, confirm, retry, streaming/download/thumbnail (happy path + errors), and metadata
   - Dockerfile.dev: ffmpeg installed; worker:dev script added to package.json
   - jest-e2e.json: `maxWorkers: 1` for serial E2E execution; throttler storage cleared in beforeEach
+  - **Job options implemented:** `VIDEO_PROCESSING_JOB_OPTIONS` (attempts=3, exponential backoff 5s, removeOnComplete=100, removeOnFail=200) centralized in `videos.constants.ts` and applied to both `confirmUpload` and `retryProcessing` enqueue sites
+  - **Worker auto-starts in Compose:** `video-worker` service `command: npm run worker:dev` (was `tail -f /dev/null`); worker boots `NestFactory.createApplicationContext`, connects to Postgres + Redis, registers `@Processor('video-processing')` consumer
+  - **Worker entity registration fix:** `main.worker.ts` uses `entities: ['src/**/*.entity.ts']` glob (was hardcoded `[Video, Channel]`) — required because `Channel#user` relation needs `User` entity metadata, and the hardcoded list caused `TypeORMError: Entity metadata for Channel#user was not found` at bootstrap

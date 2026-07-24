@@ -8,6 +8,7 @@ import { VideosService } from './videos.service';
 import { VideosController } from './videos.controller';
 import storageConfig from '../config/storage.config';
 import queueConfig from '../config/queue.config';
+import { VIDEO_PROCESSING_QUEUE } from './videos.constants';
 
 @Module({
   imports: [
@@ -24,7 +25,7 @@ import queueConfig from '../config/queue.config';
         },
       }),
     }),
-    BullModule.registerQueue({ name: 'video-processing' }),
+    BullModule.registerQueue({ name: VIDEO_PROCESSING_QUEUE }),
   ],
   controllers: [VideosController],
   providers: [VideosService],

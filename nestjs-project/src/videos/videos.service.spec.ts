@@ -14,6 +14,10 @@ import {
   VideoStatusConflictException,
 } from '../common/exceptions/domain.exception';
 import { getQueueToken } from '@nestjs/bull';
+import {
+  VIDEO_PROCESSING_JOB_NAME,
+  VIDEO_PROCESSING_JOB_OPTIONS,
+} from './videos.constants';
 
 const mockStorageConfig = storageConfig();
 const mockQueueConfig = queueConfig();
@@ -132,11 +136,15 @@ describe('VideosService', () => {
 
     await service.confirmUpload('abc123def00', 'u1');
 
-    expect(queue.add).toHaveBeenCalledWith('process-video', {
-      videoId: 'v1',
-      slug: 'abc123def00',
-      storageKey: 'videos/abc123def00/original.mp4',
-    });
+    expect(queue.add).toHaveBeenCalledWith(
+      VIDEO_PROCESSING_JOB_NAME,
+      {
+        videoId: 'v1',
+        slug: 'abc123def00',
+        storageKey: 'videos/abc123def00/original.mp4',
+      },
+      VIDEO_PROCESSING_JOB_OPTIONS,
+    );
   });
 
   it('should throw VideoStatusConflictException on retryProcessing when not failed', async () => {
@@ -165,10 +173,14 @@ describe('VideosService', () => {
     await service.retryProcessing('abc123def00', 'u1');
 
     expect(repo.save).toHaveBeenCalledWith({ ...video, status: 'uploaded' });
-    expect(queue.add).toHaveBeenCalledWith('process-video', {
-      videoId: 'v1',
-      slug: 'abc123def00',
-      storageKey: 'videos/abc123def00/original.mp4',
-    });
+    expect(queue.add).toHaveBeenCalledWith(
+      VIDEO_PROCESSING_JOB_NAME,
+      {
+        videoId: 'v1',
+        slug: 'abc123def00',
+        storageKey: 'videos/abc123def00/original.mp4',
+      },
+      VIDEO_PROCESSING_JOB_OPTIONS,
+    );
   });
 });

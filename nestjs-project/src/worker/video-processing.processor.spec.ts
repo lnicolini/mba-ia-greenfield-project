@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Job } from 'bullmq';
+import { Readable } from 'stream';
 import ffmpeg from 'fluent-ffmpeg';
 import { Video } from '../videos/entities/video.entity';
 import { VideoProcessingProcessor } from './video-processing.processor';
@@ -41,13 +42,13 @@ type FfprobeCallback = (
 describe('VideoProcessingProcessor', () => {
   let processor: VideoProcessingProcessor;
   let videoRepo: { update: jest.Mock };
-  let minioClient: { fGetObject: jest.Mock; fPutObject: jest.Mock };
+  let minioClient: { getObject: jest.Mock; fPutObject: jest.Mock };
   let mockedFfmpeg: jest.Mock & { ffprobe: jest.Mock };
   let ffmpegInstance: { screenshots: jest.Mock; on: jest.Mock };
 
   beforeEach(async () => {
     videoRepo = { update: jest.fn().mockResolvedValue(undefined) };
-    minioClient = { fGetObject: jest.fn(), fPutObject: jest.fn() };
+    minioClient = { getObject: jest.fn(), fPutObject: jest.fn() };
 
     const module = await Test.createTestingModule({
       providers: [
@@ -85,7 +86,9 @@ describe('VideoProcessingProcessor', () => {
   }
 
   function givenProcessingSucceeds() {
-    minioClient.fGetObject.mockResolvedValue(undefined);
+    minioClient.getObject.mockResolvedValue(
+      Readable.from([Buffer.from('fake-video-data')]),
+    );
     minioClient.fPutObject.mockResolvedValue(undefined);
 
     mockedFfmpeg.ffprobe.mockImplementation(
@@ -123,7 +126,10 @@ describe('VideoProcessingProcessor', () => {
     it('should download video from MinIO', async () => {
       await processor.process(createJob());
 
-      expect(minioClient.fGetObject).toHaveBeenCalled();
+      expect(minioClient.getObject).toHaveBeenCalledWith(
+        mockStorageConf.bucket,
+        'videos/abc123def00/original.mp4',
+      );
     });
 
     it('should extract metadata via ffprobe', async () => {
@@ -158,6 +164,14 @@ describe('VideoProcessingProcessor', () => {
       expect(args[0]).toBe(mockStorageConf.bucket);
       expect(args[1]).toBe('videos/abc123def00/thumbnail.jpg');
       expect(typeof args[2]).toBe('string');
+    });
+
+    it('should mark video as processing before running FFmpeg', async () => {
+      await processor.process(createJob());
+
+      expect(videoRepo.update).toHaveBeenCalledWith('vid-1', {
+        status: 'processing',
+      });
     });
 
     it('should update video status to ready with metadata', async () => {
@@ -197,8 +211,16 @@ describe('VideoProcessingProcessor', () => {
   });
 
   describe('on processing failure', () => {
+    function findFailedUpdate(
+      calls: unknown[][],
+    ): [string, Record<string, unknown>] | undefined {
+      return calls.find(
+        (call) => (call[1] as Record<string, unknown>).status === 'failed',
+      ) as [string, Record<string, unknown>] | undefined;
+    }
+
     it('should update status to failed and rethrow Error', async () => {
-      minioClient.fGetObject.mockRejectedValue(
+      minioClient.getObject.mockRejectedValue(
         new Error('MinIO connection refused'),
       );
 
@@ -206,25 +228,33 @@ describe('VideoProcessingProcessor', () => {
         'MinIO connection refused',
       );
 
-      expect(videoRepo.update).toHaveBeenCalledWith('vid-1', {
-        status: 'failed',
-        processing_error: 'MinIO connection refused',
-      });
+      const failedUpdate = findFailedUpdate(
+        videoRepo.update.mock.calls as unknown[][],
+      );
+      expect(failedUpdate).toBeDefined();
+      const payload = failedUpdate![1];
+      expect(payload.status).toBe('failed');
+      expect(payload.processing_error).toBe('MinIO connection refused');
     });
 
     it('should handle non-Error rejection', async () => {
-      minioClient.fGetObject.mockRejectedValue('timeout');
+      minioClient.getObject.mockRejectedValue('timeout');
 
-      await expect(processor.process(createJob())).rejects.toBe('timeout');
+      await expect(processor.process(createJob())).rejects.toThrow('timeout');
 
-      expect(videoRepo.update).toHaveBeenCalledWith('vid-1', {
-        status: 'failed',
-        processing_error: 'timeout',
-      });
+      const failedUpdate = findFailedUpdate(
+        videoRepo.update.mock.calls as unknown[][],
+      );
+      expect(failedUpdate).toBeDefined();
+      const payload = failedUpdate![1];
+      expect(payload.status).toBe('failed');
+      expect(payload.processing_error).toBe('timeout');
     });
 
     it('should update DB before rethrowing ffprobe error', async () => {
-      minioClient.fGetObject.mockResolvedValue(undefined);
+      minioClient.getObject.mockResolvedValue(
+        Readable.from([Buffer.from('fake-video-data')]),
+      );
       mockedFfmpeg.ffprobe.mockImplementation(
         (_path: string, cb: FfprobeCallback) => {
           cb(
@@ -238,8 +268,11 @@ describe('VideoProcessingProcessor', () => {
         'ffprobe segmentation fault',
       );
 
-      const updateCall = videoRepo.update.mock.calls[0] as unknown[];
-      const payload = updateCall[1] as Record<string, unknown>;
+      const failedUpdate = findFailedUpdate(
+        videoRepo.update.mock.calls as unknown[][],
+      );
+      expect(failedUpdate).toBeDefined();
+      const payload = failedUpdate![1];
       expect(payload.status).toBe('failed');
       expect(String(payload.processing_error)).toContain('ffprobe');
     });

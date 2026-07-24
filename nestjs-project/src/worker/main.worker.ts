@@ -4,12 +4,12 @@ import { ConfigModule, ConfigType } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bull';
 import { Video } from '../videos/entities/video.entity';
-import { Channel } from '../channels/entities/channel.entity';
 import { VideoProcessingProcessor } from './video-processing.processor';
 import databaseConfig from '../config/database.config';
 import storageConfig from '../config/storage.config';
 import queueConfig from '../config/queue.config';
 import { envValidationSchema } from '../config/env.validation';
+import { VIDEO_PROCESSING_QUEUE } from '../videos/videos.constants';
 
 @Module({
   imports: [
@@ -29,7 +29,7 @@ import { envValidationSchema } from '../config/env.validation';
         username: dbConfig.username,
         password: dbConfig.password,
         database: dbConfig.name,
-        entities: [Video, Channel],
+        entities: ['src/**/*.entity.ts'],
         synchronize: false,
       }),
     }),
@@ -40,7 +40,7 @@ import { envValidationSchema } from '../config/env.validation';
         redis: { host: qc.redis.host, port: qc.redis.port },
       }),
     }),
-    BullModule.registerQueue({ name: 'video-processing' }),
+    BullModule.registerQueue({ name: VIDEO_PROCESSING_QUEUE }),
     TypeOrmModule.forFeature([Video]),
   ],
   providers: [VideoProcessingProcessor],

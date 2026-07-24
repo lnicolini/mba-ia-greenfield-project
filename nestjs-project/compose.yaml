@@ -70,7 +70,7 @@ services:
       dockerfile: Dockerfile.dev
     volumes:
       - .:/home/node/app
-    command: tail -f /dev/null
+    command: npm run worker:dev
     depends_on:
       db:
         condition: service_healthy
