@@ -3,6 +3,11 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { execSync } from 'child_process';
+import * as Minio from 'minio';
 import { AppModule } from '../src/app.module';
 import { AuthService } from '../src/auth/auth.service';
 import { DomainExceptionFilter } from '../src/common/filters/domain-exception.filter';
@@ -396,5 +401,76 @@ describe('Videos (e2e)', () => {
       expect(body).toHaveProperty('channel');
       expect((body.channel as Record<string, unknown>).nickname).toBeDefined();
     });
+  });
+
+  describe('Full upload and processing flow', () => {
+    let testVideoPath: string;
+    let minioClient: Minio.Client;
+
+    beforeAll(() => {
+      testVideoPath = path.join(os.tmpdir(), `e2e-video-${Date.now()}.mp4`);
+      execSync(
+        `ffmpeg -f lavfi -i testsrc=duration=2:size=320x240:rate=1 -pix_fmt yuv420p ${testVideoPath} -y`,
+        { stdio: 'ignore' },
+      );
+
+      minioClient = new Minio.Client({
+        endPoint: 'minio',
+        port: 9000,
+        useSSL: false,
+        accessKey: 'minioadmin',
+        secretKey: 'minioadmin',
+      });
+    });
+
+    afterAll(() => {
+      if (fs.existsSync(testVideoPath)) {
+        fs.unlinkSync(testVideoPath);
+      }
+    });
+
+    it('should create draft, upload to MinIO, confirm, process and stream', async () => {
+      const token = await registerAndGetToken();
+      const createRes = await createDraft(token).expect(201);
+      const { slug, storageKey } = createRes.body as DraftResponse;
+
+      await minioClient.fPutObject('streamtube', storageKey, testVideoPath);
+
+      await request(app.getHttpServer())
+        .post(`/api/videos/${slug}/confirm-upload`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      let isReady = false;
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const rows = await dataSource.query(
+          'SELECT status FROM "videos" WHERE slug = $1',
+          [slug],
+        );
+        if (rows[0]?.status === 'ready') {
+          isReady = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      expect(isReady).toBe(true);
+
+      const metadataRes = await request(app.getHttpServer())
+        .get(`/api/videos/${slug}`)
+        .expect(200);
+      expect(metadataRes.body.status).toBe('ready');
+      expect(metadataRes.body.duration).toBeGreaterThan(0);
+      expect(metadataRes.body.resolution).toBeDefined();
+
+      const streamRes = await request(app.getHttpServer())
+        .get(`/api/videos/${slug}/stream`)
+        .expect(302);
+      expect(streamRes.headers.location).toContain(storageKey);
+
+      const thumbnailRes = await request(app.getHttpServer())
+        .get(`/api/videos/${slug}/thumbnail`)
+        .expect(302);
+      expect(thumbnailRes.headers.location).toContain('thumbnail.jpg');
+    }, 60000);
   });
 });

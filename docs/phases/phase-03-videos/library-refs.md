@@ -20,9 +20,9 @@ libs:
     version: "^2.1.3"
     context7_id: "/fluent-ffmpeg/node-fluent-ffmpeg"
     fetched_at: "2026-07-24T12:00:00Z"
-  "@nestjs/bull":
+  "@nestjs/bullmq":
     version: "^11.0.4"
-    context7_id: "/nestjs/bull"
+    context7_id: "/nestjs/bullmq"
     fetched_at: "2026-07-24T12:00:00Z"
 sources_mtime:
   docs/decisions/technical-decisions-phase-03-videos.md: "2026-07-24T10:36:54Z"
@@ -123,19 +123,19 @@ ffmpeg('/path/to/video.mp4')
   .on('error', (err) => console.error(err));
 ```
 
-## @nestjs/bull
+## @nestjs/bullmq
 
-NestJS integration for Bull/BullMQ queue systems.
+NestJS integration for BullMQ queue system.
 
 **Module setup:**
 ```typescript
-import { BullModule } from '@nestjs/bull';
+import { BullModule } from '@nestjs/bullmq';
 
 BullModule.forRootAsync({
   imports: [ConfigModule],
   inject: [queueConfig.KEY],
   useFactory: (qc: ConfigType<typeof queueConfig>) => ({
-    redis: { host: qc.redis.host, port: qc.redis.port },
+    connection: { host: qc.redis.host, port: qc.redis.port },
   }),
 }),
 BullModule.registerQueue({ name: 'video-processing' }),
@@ -143,7 +143,7 @@ BullModule.registerQueue({ name: 'video-processing' }),
 
 **Queue injection:**
 ```typescript
-import { InjectQueue } from '@nestjs/bull';
+import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 
 constructor(@InjectQueue('video-processing') private readonly queue: Queue) {}
@@ -151,10 +151,11 @@ constructor(@InjectQueue('video-processing') private readonly queue: Queue) {}
 
 **Processor:**
 ```typescript
-import { Processor } from '@nestjs/bull';
+import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { Job } from 'bullmq';
 
 @Processor('video-processing')
-export class VideoProcessingProcessor {
+export class VideoProcessingProcessor extends WorkerHost {
   async process(job: Job) { ... }
 }
 ```

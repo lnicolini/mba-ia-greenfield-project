@@ -7,13 +7,36 @@ const PG_UNIQUE_VIOLATION = '23505';
 const NICKNAME_COLUMN = 'nickname';
 const MAX_RETRIES = 5;
 
+interface PostgresError {
+  code: string;
+  detail?: string;
+}
+
+function isPostgresError(err: unknown): err is PostgresError {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    typeof (err as PostgresError).code === 'string'
+  );
+}
+
 function isPgUniqueViolationOnColumn(err: unknown, column: string): boolean {
   if (!(err instanceof QueryFailedError)) return false;
-  const e = err as any;
+
+  const driverError = err.driverError as unknown;
+  const target = isPostgresError(driverError)
+    ? driverError
+    : isPostgresError(err)
+      ? err
+      : null;
+
+  if (!target) return false;
+
   return (
-    e.code === PG_UNIQUE_VIOLATION &&
-    typeof e.detail === 'string' &&
-    e.detail.includes(column)
+    target.code === PG_UNIQUE_VIOLATION &&
+    typeof target.detail === 'string' &&
+    target.detail.includes(column)
   );
 }
 

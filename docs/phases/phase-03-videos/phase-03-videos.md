@@ -26,13 +26,13 @@ Entregar o pipeline completo de upload e processamento de vídeos: upload de at�
 
 **Technical actions:**
 
-- Install production dependencies: `bullmq`, `ioredis`, `@nestjs/bull` (or `@nestjs/bullmq`), `minio`, `nanoid`, `fluent-ffmpeg` (and `@types/fluent-ffmpeg` as devDep)
+- Install production dependencies: `bullmq`, `ioredis`, `@nestjs/bullmq`, `minio`, `nanoid`, `fluent-ffmpeg` (and `@types/fluent-ffmpeg` as devDep)
 - Create `src/config/storage.config.ts` — `registerAs('storage', ...)` reading `STORAGE_ENDPOINT` (string, default `'minio'`), `STORAGE_PORT` (number, default `9000`), `STORAGE_ACCESS_KEY` (string, required), `STORAGE_SECRET_KEY` (string, required), `STORAGE_BUCKET` (string, default `'streamtube'`), `STORAGE_USE_SSL` (boolean, default `false`)
 - Create `src/config/queue.config.ts` — `registerAs('queue', ...)` reading `REDIS_HOST` (string, default `'redis'`), `REDIS_PORT` (number, default `6379`)
 - Update `src/config/env.validation.ts` — add new env variables (STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY required; others with defaults). Append defaults to `.env.example`
 - Add MinIO service to `compose.yaml`: image `minio/minio`, ports `9000:9000` + `9001:9001`, command `server /data --console-address ":9001"`, healthcheck on `/minio/health/live`, volume for `/data`, env MINIO_ROOT_USER/MINIO_ROOT_PASSWORD
 - Add Redis service to `compose.yaml`: image `redis:7-alpine`, ports `6379:6379`, healthcheck `redis-cli ping`
-- Add video-worker service to `compose.yaml`: uses same `Dockerfile.dev`, command `tail -f /dev/null` (for now), depends_on db + redis + minio, mounts same source volume
+- Add video-worker service to `compose.yaml`: uses same `Dockerfile.dev`, command `npm run worker:dev`, depends_on db + redis + minio, mounts same source volume
 - Update `nestjs-api` depends_on to include redis and minio
 
 **Dependencies:** None
@@ -48,7 +48,7 @@ Entregar o pipeline completo de upload e processamento de vídeos: upload de at�
 
 ### SI-03.2 — Install Dependencies and Infrastructure Setup
 
-**Description:** Install all Phase 03 production dependencies (bullmq, ioredis, @nestjs/bull, minio, nanoid, fluent-ffmpeg) and create config namespaces for storage and queue.
+**Description:** Install all Phase 03 production dependencies (bullmq, ioredis, @nestjs/bullmq, minio, nanoid, fluent-ffmpeg) and create config namespaces for storage and queue.
 
 **Note:** This SI has been merged into SI-03.1 above — dependencies, config, and Docker infra are a single cohesive unit.
 
@@ -178,13 +178,14 @@ Entregar o pipeline completo de upload e processamento de vídeos: upload de at�
 
 **Technical actions:**
 
-- Create `src/worker/main.worker.ts` — NestJS standalone bootstrap: create app with `VideosModule` and `BullModule` (no HTTP), register queue processor
+- Create `src/worker/main.worker.ts` — NestJS standalone bootstrap: create app context with a dedicated `WorkerModule` (no HTTP). `WorkerModule` imports `ConfigModule`, `TypeOrmModule.forRootAsync`, `BullModule.forRootAsync` and `BullModule.registerQueue({ name: 'video-processing' })`, plus `TypeOrmModule.forFeature([Video])`.
 - Create `src/worker/video-processing.processor.ts` — `@Processor('video-processing')` class extending `WorkerHost`, implementing `process(job)`:
-  1. Download video from MinIO using `minioClient.fGetObject()` (or stream URL)
-  2. Run `ffmpeg.ffprobe(videoPath)` → extract duration (format.duration), resolution (first video stream width x height), codec (first video stream codec_name)
-  3. Run `ffmpeg(videoPath).screenshots({ timemarks: ['10%'], filename: 'thumbnail.jpg', size: '320x240' })` → upload thumbnail via `minioClient.fPutObject()` to `videos/<slug>/thumbnail.jpg`
-  4. Update Video entity via repository: status → ready, set duration/resolution/codec/fileSize/thumbnailKey
-  5. On error: status → failed, set processingError, rethrow (triggers BullMQ retry)
+  1. Transition video status to `processing`.
+  2. Download video from MinIO using `minioClient.getObject()` streamed to a temp file.
+  3. Run `ffmpeg.ffprobe(videoPath)` → extract duration (format.duration), resolution (first video stream width x height), codec (first video stream codec_name).
+  4. Run `ffmpeg(videoPath).screenshots({ timemarks: ['10%'], filename: 'thumbnail.jpg', size: '320x240' })` → upload thumbnail via `minioClient.fPutObject()` to `videos/<slug>/thumbnail.jpg`.
+  5. Update Video entity via repository: status → `ready`, set duration/resolution/codec/fileSize/thumbnailKey.
+  6. On error: status → `failed`, set processingError, rethrow (triggers BullMQ retry).
 - Install FFmpeg in the worker container (add to Dockerfile or use `node-fluent-ffmpeg` image)
 - Configure BullMQ connection and queue in the standalone context
 
@@ -321,6 +322,7 @@ Entregar o pipeline completo de upload e processamento de vídeos: upload de at�
 draft → uploaded → processing → ready
                               → failed
 ```
+- Retry path: `failed → uploaded` (re-enqueue job via `retry-processing`).
 - `draft`: pre-cadastro — video record created before upload starts
 - `uploaded`: client confirmed MinIO upload complete
 - `processing`: worker picked up the BullMQ job
@@ -477,19 +479,21 @@ All errors follow the Phase 02 format: `{ statusCode, error, message }`.
 
 | Event | Direction | Payload | Description |
 |-------|-----------|---------|-------------|
-| `video.uploaded` | API → Queue | `{ videoId, slug, storageKey }` | Enqueued on confirm-upload |
+| `process-video` | API → Queue | `{ videoId, slug, storageKey }` | Enqueued on confirm-upload |
 | `video.processing.completed` | Worker → DB | status=ready, duration, resolution, codec, fileSize, thumbnailKey | Worker writes directly |
 | `video.processing.failed` | Worker → DB | status=failed, processingError | Worker writes directly |
 
 **Job options:** attempts=3, exponential backoff (5s/25s/125s), removeOnComplete=100, removeOnFail=200.
 
 **Worker flow (per phase-03-videos/TD-03):**
-1. Consume job from `video-processing` queue
-2. Run `ffmpeg.ffprobe(storageUrl)` — extract duration, resolution, codec
-3. Run `ffmpeg(storageUrl).screenshots({ timemarks: ['10%'], filename: 'thumbnail.jpg', size: '320x240' })` — generate thumbnail
-4. Upload thumbnail to MinIO at `videos/<slug>/thumbnail.jpg`
-5. Update Video entity: status → `ready`, populate metadata fields, set `thumbnail_key`
-6. On error: status → `failed`, set `processing_error`
+1. Consume job from `video-processing` queue.
+2. Transition Video status → `processing`.
+3. Download video object from MinIO via `getObject()` to a temp file (`/tmp/video-<videoId>/original.mp4`).
+4. Run `ffmpeg.ffprobe(videoPath)` — extract duration, resolution, codec.
+5. Run `ffmpeg(videoPath).screenshots({ timemarks: ['10%'], filename: 'thumbnail.jpg', size: '320x240' })` — generate thumbnail.
+6. Upload thumbnail to MinIO at `videos/<slug>/thumbnail.jpg`.
+7. Update Video entity: status → `ready`, populate metadata fields, set `thumbnail_key`.
+8. On error: status → `failed`, set `processing_error`; rethrow so BullMQ retries.
 
 ---
 
