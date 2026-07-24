@@ -105,8 +105,7 @@ describe('VideosService (integration)', () => {
         title: overrides.title ?? 'Test Video',
         slug: overrides.slug ?? nanoid(11),
         storage_key:
-          overrides.storage_key ??
-          `videos/test-${counter}/original.mp4`,
+          overrides.storage_key ?? `videos/test-${counter}/original.mp4`,
         channel_id: channelId,
         status: overrides.status ?? 'draft',
       }),
@@ -139,7 +138,7 @@ describe('VideosService (integration)', () => {
       // Verify job was enqueued
       const jobs = await queue.getJobs(['waiting', 'active', 'delayed']);
       const matchingJobs = jobs.filter(
-        (j) => j.data.videoId === video.id,
+        (j: { data: { videoId: string } }) => j.data.videoId === video.id,
       );
       expect(matchingJobs).toHaveLength(1);
       expect(matchingJobs[0].data).toMatchObject({
@@ -154,9 +153,9 @@ describe('VideosService (integration)', () => {
       const channel = await createChannel(user);
       const video = await createDraftVideo(channel.id, { status: 'ready' });
 
-      await expect(
-        service.confirmUpload(video.slug, user.id),
-      ).rejects.toThrow('Video status does not allow this operation');
+      await expect(service.confirmUpload(video.slug, user.id)).rejects.toThrow(
+        'Video status does not allow this operation',
+      );
     });
 
     it('should throw VideoNotOwnerException for non-owner', async () => {
@@ -188,7 +187,7 @@ describe('VideosService (integration)', () => {
 
       const jobs = await queue.getJobs(['waiting', 'active', 'delayed']);
       const matchingJobs = jobs.filter(
-        (j) => j.data.videoId === video.id,
+        (j: { data: { videoId: string } }) => j.data.videoId === video.id,
       );
       expect(matchingJobs).toHaveLength(1);
     });

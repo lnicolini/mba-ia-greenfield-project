@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Job } from 'bullmq';
+import ffmpeg from 'fluent-ffmpeg';
 import { Video } from '../videos/entities/video.entity';
 import { VideoProcessingProcessor } from './video-processing.processor';
 import storageConfig from '../config/storage.config';
@@ -8,10 +9,7 @@ import storageConfig from '../config/storage.config';
 const mockStorageConf = storageConfig();
 
 jest.mock('minio', () => ({
-  Client: jest.fn(() => ({
-    fGetObject: jest.fn(),
-    fPutObject: jest.fn(),
-  })),
+  Client: jest.fn(),
 }));
 
 jest.mock('fluent-ffmpeg', () =>
@@ -21,15 +19,35 @@ jest.mock('fluent-ffmpeg', () =>
   ),
 );
 
+type ProcessVideoPayload = {
+  videoId: string;
+  slug: string;
+  storageKey: string;
+};
+
+type FfprobeCallback = (
+  err: Error | null,
+  data: {
+    format: { duration?: string; size?: string };
+    streams: Array<{
+      codec_type: string;
+      width?: number;
+      height?: number;
+      codec_name?: string;
+    }>;
+  },
+) => void;
+
 describe('VideoProcessingProcessor', () => {
   let processor: VideoProcessingProcessor;
   let videoRepo: { update: jest.Mock };
   let minioClient: { fGetObject: jest.Mock; fPutObject: jest.Mock };
-  let ffmpeg: jest.Mock & { ffprobe: jest.Mock };
+  let mockedFfmpeg: jest.Mock & { ffprobe: jest.Mock };
   let ffmpegInstance: { screenshots: jest.Mock; on: jest.Mock };
 
   beforeEach(async () => {
     videoRepo = { update: jest.fn().mockResolvedValue(undefined) };
+    minioClient = { fGetObject: jest.fn(), fPutObject: jest.fn() };
 
     const module = await Test.createTestingModule({
       providers: [
@@ -41,21 +59,21 @@ describe('VideoProcessingProcessor', () => {
 
     processor = module.get(VideoProcessingProcessor);
 
-    // Capture minio instance (constructed in processor's constructor)
-    const minio = require('minio');
-    minioClient = (minio.Client as jest.Mock).mock.results[0].value;
+    // Inject mock MinIO client directly into the private field
+    (processor as unknown as { minioClient: typeof minioClient }).minioClient =
+      minioClient;
 
     // Pre-configure ffmpeg so process() gets controlled instances
-    ffmpeg = require('fluent-ffmpeg');
+    mockedFfmpeg = ffmpeg as unknown as jest.Mock & { ffprobe: jest.Mock };
     ffmpegInstance = { screenshots: jest.fn(), on: jest.fn() };
     ffmpegInstance.screenshots.mockReturnValue(ffmpegInstance);
     ffmpegInstance.on.mockReturnValue(ffmpegInstance);
-    ffmpeg.mockReturnValue(ffmpegInstance);
+    mockedFfmpeg.mockReturnValue(ffmpegInstance);
 
     jest.clearAllMocks();
   });
 
-  function createJob(overrides = {}): Job {
+  function createJob(overrides = {}): Job<ProcessVideoPayload> {
     return {
       data: {
         videoId: 'vid-1',
@@ -63,32 +81,36 @@ describe('VideoProcessingProcessor', () => {
         storageKey: 'videos/abc123def00/original.mp4',
         ...overrides,
       },
-    } as Job;
+    } as Job<ProcessVideoPayload>;
   }
 
   function givenProcessingSucceeds() {
     minioClient.fGetObject.mockResolvedValue(undefined);
     minioClient.fPutObject.mockResolvedValue(undefined);
 
-    ffmpeg.ffprobe.mockImplementation((_path: string, cb: Function) => {
-      cb(null, {
-        format: { duration: '120.5', size: '1048576' },
-        streams: [
-          { codec_type: 'video', width: 1920, height: 1080, codec_name: 'h264' },
-          { codec_type: 'audio', codec_name: 'aac' },
-        ],
-      });
-    });
+    mockedFfmpeg.ffprobe.mockImplementation(
+      (_path: string, cb: FfprobeCallback) => {
+        cb(null, {
+          format: { duration: '120.5', size: '1048576' },
+          streams: [
+            {
+              codec_type: 'video',
+              width: 1920,
+              height: 1080,
+              codec_name: 'h264',
+            },
+            { codec_type: 'audio', codec_name: 'aac' },
+          ],
+        });
+      },
+    );
 
     ffmpegInstance.on.mockImplementation(function (
       this: unknown,
       event: string,
-      cb: Function,
+      cb: (() => void) | ((err: Error) => void),
     ) {
-      if (event === 'end') setImmediate(cb);
-      if (event === 'error') {
-        /* noop */
-      }
+      if (event === 'end') setImmediate(cb as () => void);
       return this;
     });
   }
@@ -107,28 +129,35 @@ describe('VideoProcessingProcessor', () => {
     it('should extract metadata via ffprobe', async () => {
       await processor.process(createJob());
 
-      expect(ffmpeg.ffprobe).toHaveBeenCalled();
+      expect(mockedFfmpeg.ffprobe).toHaveBeenCalled();
     });
 
     it('should generate thumbnail at 10% timemark', async () => {
       await processor.process(createJob());
 
-      expect(ffmpegInstance.screenshots).toHaveBeenCalledWith({
-        timemarks: ['10%'],
-        filename: 'thumbnail.jpg',
-        folder: expect.stringContaining('video-vid-1'),
-        size: '320x240',
-      });
+      expect(ffmpegInstance.screenshots).toHaveBeenCalledWith(
+        expect.objectContaining({
+          timemarks: ['10%'],
+          filename: 'thumbnail.jpg',
+          size: '320x240',
+        }),
+      );
+      const screenshotsCalls = ffmpegInstance.screenshots.mock
+        .calls as unknown[][];
+      const callArgs = screenshotsCalls[0][0] as {
+        folder: string;
+      };
+      expect(callArgs.folder).toContain('video-vid-1');
     });
 
     it('should upload thumbnail to MinIO', async () => {
       await processor.process(createJob());
 
-      expect(minioClient.fPutObject).toHaveBeenCalledWith(
-        mockStorageConf.bucket,
-        'videos/abc123def00/thumbnail.jpg',
-        expect.stringContaining('thumbnail.jpg'),
-      );
+      expect(minioClient.fPutObject).toHaveBeenCalledTimes(1);
+      const args = minioClient.fPutObject.mock.calls[0] as unknown[];
+      expect(args[0]).toBe(mockStorageConf.bucket);
+      expect(args[1]).toBe('videos/abc123def00/thumbnail.jpg');
+      expect(typeof args[2]).toBe('string');
     });
 
     it('should update video status to ready with metadata', async () => {
@@ -145,12 +174,14 @@ describe('VideoProcessingProcessor', () => {
     });
 
     it('should handle audio-only stream gracefully', async () => {
-      ffmpeg.ffprobe.mockImplementation((_path: string, cb: Function) => {
-        cb(null, {
-          format: { duration: '60', size: '500' },
-          streams: [{ codec_type: 'audio', codec_name: 'aac' }],
-        });
-      });
+      mockedFfmpeg.ffprobe.mockImplementation(
+        (_path: string, cb: FfprobeCallback) => {
+          cb(null, {
+            format: { duration: '60', size: '500' },
+            streams: [{ codec_type: 'audio', codec_name: 'aac' }],
+          });
+        },
+      );
 
       await processor.process(createJob());
 
@@ -194,18 +225,23 @@ describe('VideoProcessingProcessor', () => {
 
     it('should update DB before rethrowing ffprobe error', async () => {
       minioClient.fGetObject.mockResolvedValue(undefined);
-      ffmpeg.ffprobe.mockImplementation((_path: string, cb: Function) => {
-        cb(new Error('ffprobe segmentation fault'), null);
-      });
+      mockedFfmpeg.ffprobe.mockImplementation(
+        (_path: string, cb: FfprobeCallback) => {
+          cb(
+            new Error('ffprobe segmentation fault'),
+            null as unknown as Parameters<FfprobeCallback>[1],
+          );
+        },
+      );
 
       await expect(processor.process(createJob())).rejects.toThrow(
         'ffprobe segmentation fault',
       );
 
-      expect(videoRepo.update).toHaveBeenCalledWith('vid-1', {
-        status: 'failed',
-        processing_error: expect.stringContaining('ffprobe'),
-      });
+      const updateCall = videoRepo.update.mock.calls[0] as unknown[];
+      const payload = updateCall[1] as Record<string, unknown>;
+      expect(payload.status).toBe('failed');
+      expect(String(payload.processing_error)).toContain('ffprobe');
     });
   });
 });

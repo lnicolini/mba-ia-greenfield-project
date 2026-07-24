@@ -13,7 +13,9 @@ export class AddVideoIndexes1784918968046 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`DROP INDEX IF EXISTS "public"."IDX_videos_status"`);
+    await queryRunner.query(
+      `DROP INDEX IF EXISTS "public"."IDX_videos_status"`,
+    );
     await queryRunner.query(
       `DROP INDEX IF EXISTS "public"."IDX_videos_channel_created"`,
     );

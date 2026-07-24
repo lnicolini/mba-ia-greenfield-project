@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+
 import { Video } from './entities/video.entity';
 import { Channel } from '../channels/entities/channel.entity';
 import { VideosService } from './videos.service';
@@ -20,7 +20,12 @@ const mockQueueConfig = queueConfig();
 
 describe('VideosService', () => {
   let service: VideosService;
-  let repo: jest.Mocked<Repository<Video>>;
+  let repo: {
+    create: jest.Mock;
+    save: jest.Mock;
+    findOne: jest.Mock;
+    update: jest.Mock;
+  };
   let queue: { add: jest.Mock };
 
   beforeEach(async () => {

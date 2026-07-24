@@ -10,6 +10,16 @@ import { ValidationExceptionFilter } from '../src/common/filters/validation-exce
 import { cleanAllTables } from '../src/test/create-test-data-source';
 import { ThrottlerStorage, ThrottlerStorageService } from '@nestjs/throttler';
 
+interface DraftResponse {
+  id: string;
+  slug: string;
+  title?: string;
+  status: string;
+  storageKey: string;
+  uploadUrl: string;
+  error?: string;
+}
+
 describe('Videos (e2e)', () => {
   let app: INestApplication<App>;
   let dataSource: DataSource;
@@ -39,11 +49,14 @@ describe('Videos (e2e)', () => {
     throttlerStorage =
       moduleFixture.get<ThrottlerStorageService>(ThrottlerStorage);
 
-    const authService = app.get(AuthService);
-    const mailService = (authService as any).mailService;
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
+    const authService = app.get(AuthService) as unknown as {
+      mailService: { sendConfirmationEmail: jest.Mock };
+    };
+    const { mailService } = authService;
     jest
       .spyOn(mailService, 'sendConfirmationEmail')
-      .mockImplementation(async (_e: string, _n: string, t: string) => {
+      .mockImplementation((_e: string, _n: string, t: string) => {
         capturedToken = t;
       });
   });
@@ -77,7 +90,9 @@ describe('Videos (e2e)', () => {
       .post('/auth/login')
       .send({ email, password });
 
-    return loginRes.body.access_token;
+    return String(
+      (loginRes.body as unknown as Record<string, unknown>).access_token,
+    );
   }
 
   function createDraft(token: string, overrides: Record<string, unknown> = {}) {
@@ -93,13 +108,14 @@ describe('Videos (e2e)', () => {
 
       const res = await createDraft(token, { title: 'My Video' }).expect(201);
 
-      expect(res.body).toHaveProperty('id');
-      expect(res.body).toHaveProperty('slug');
-      expect(res.body.slug).toHaveLength(11);
-      expect(res.body).toHaveProperty('title', 'My Video');
-      expect(res.body).toHaveProperty('status', 'draft');
-      expect(res.body).toHaveProperty('storageKey');
-      expect(res.body).toHaveProperty('uploadUrl');
+      const body = res.body as DraftResponse;
+      expect(body).toHaveProperty('id');
+      expect(body).toHaveProperty('slug');
+      expect(body.slug).toHaveLength(11);
+      expect(body).toHaveProperty('title', 'My Video');
+      expect(body).toHaveProperty('status', 'draft');
+      expect(body).toHaveProperty('storageKey');
+      expect(body).toHaveProperty('uploadUrl');
     });
 
     it('should return 401 without JWT', async () => {
@@ -118,7 +134,9 @@ describe('Videos (e2e)', () => {
         .send({ title: 'Test', fileSize: 1024, mimeType: 'image/png' })
         .expect(400);
 
-      expect(res.body.error).toBe('INVALID_MIME_TYPE');
+      expect((res.body as unknown as Record<string, unknown>).error).toBe(
+        'INVALID_MIME_TYPE',
+      );
     });
 
     it('should return 413 for fileSize exceeding limit', async () => {
@@ -134,7 +152,9 @@ describe('Videos (e2e)', () => {
         })
         .expect(413);
 
-      expect(res.body.error).toBe('FILE_SIZE_EXCEEDED');
+      expect((res.body as unknown as Record<string, unknown>).error).toBe(
+        'FILE_SIZE_EXCEEDED',
+      );
     });
 
     it('should default title to Untitled', async () => {
@@ -142,7 +162,9 @@ describe('Videos (e2e)', () => {
 
       const res = await createDraft(token).expect(201);
 
-      expect(res.body.title).toBe('Untitled');
+      expect((res.body as unknown as Record<string, unknown>).title).toBe(
+        'Untitled',
+      );
     });
   });
 
@@ -150,43 +172,52 @@ describe('Videos (e2e)', () => {
     it('should confirm upload and return status uploaded', async () => {
       const token = await registerAndGetToken();
       const createRes = await createDraft(token);
+      const slug = (createRes.body as DraftResponse).slug;
 
       const res = await request(app.getHttpServer())
-        .post(`/api/videos/${createRes.body.slug}/confirm-upload`)
+        .post(`/api/videos/${slug}/confirm-upload`)
         .set('Authorization', `Bearer ${token}`)
         .expect(200);
 
-      expect(res.body.status).toBe('uploaded');
+      expect((res.body as unknown as Record<string, unknown>).status).toBe(
+        'uploaded',
+      );
     });
 
     it('should return 409 when status is not draft', async () => {
       const token = await registerAndGetToken();
       const createRes = await createDraft(token);
+      const slug = (createRes.body as DraftResponse).slug;
 
       await request(app.getHttpServer())
-        .post(`/api/videos/${createRes.body.slug}/confirm-upload`)
+        .post(`/api/videos/${slug}/confirm-upload`)
         .set('Authorization', `Bearer ${token}`)
         .expect(200);
 
       const res = await request(app.getHttpServer())
-        .post(`/api/videos/${createRes.body.slug}/confirm-upload`)
+        .post(`/api/videos/${slug}/confirm-upload`)
         .set('Authorization', `Bearer ${token}`)
         .expect(409);
 
-      expect(res.body.error).toBe('VIDEO_STATUS_CONFLICT');
+      expect((res.body as unknown as Record<string, unknown>).error).toBe(
+        'VIDEO_STATUS_CONFLICT',
+      );
     });
 
     it('should return 403 for non-owner', async () => {
       const token1 = await registerAndGetToken();
       const createRes = await createDraft(token1);
+      const slug = (createRes.body as DraftResponse).slug;
 
       const token2 = await registerAndGetToken();
       const res = await request(app.getHttpServer())
-        .post(`/api/videos/${createRes.body.slug}/confirm-upload`)
+        .post(`/api/videos/${slug}/confirm-upload`)
         .set('Authorization', `Bearer ${token2}`)
         .expect(403);
 
-      expect(res.body.error).toBe('VIDEO_NOT_OWNER');
+      expect((res.body as unknown as Record<string, unknown>).error).toBe(
+        'VIDEO_NOT_OWNER',
+      );
     });
   });
 
@@ -194,48 +225,57 @@ describe('Videos (e2e)', () => {
     it('should re-enqueue a failed video', async () => {
       const token = await registerAndGetToken();
       const createRes = await createDraft(token);
+      const slug = (createRes.body as DraftResponse).slug;
 
       await dataSource.query(
         'UPDATE "videos" SET status = $1 WHERE slug = $2',
-        ['failed', createRes.body.slug],
+        ['failed', slug],
       );
 
       const res = await request(app.getHttpServer())
-        .post(`/api/videos/${createRes.body.slug}/retry-processing`)
+        .post(`/api/videos/${slug}/retry-processing`)
         .set('Authorization', `Bearer ${token}`)
         .expect(200);
 
-      expect(res.body.status).toBe('uploaded');
+      expect((res.body as unknown as Record<string, unknown>).status).toBe(
+        'uploaded',
+      );
     });
 
     it('should return 403 for non-owner', async () => {
       const token1 = await registerAndGetToken();
       const createRes = await createDraft(token1);
+      const slug = (createRes.body as DraftResponse).slug;
 
       await dataSource.query(
         'UPDATE "videos" SET status = $1 WHERE slug = $2',
-        ['failed', createRes.body.slug],
+        ['failed', slug],
       );
 
       const token2 = await registerAndGetToken();
       const res = await request(app.getHttpServer())
-        .post(`/api/videos/${createRes.body.slug}/retry-processing`)
+        .post(`/api/videos/${slug}/retry-processing`)
         .set('Authorization', `Bearer ${token2}`)
         .expect(403);
 
-      expect(res.body.error).toBe('VIDEO_NOT_OWNER');
+      expect((res.body as unknown as Record<string, unknown>).error).toBe(
+        'VIDEO_NOT_OWNER',
+      );
     });
 
     it('should return 409 for non-failed video', async () => {
       const token = await registerAndGetToken();
       const createRes = await createDraft(token);
+      const slug = (createRes.body as DraftResponse).slug;
 
       const res = await request(app.getHttpServer())
-        .post(`/api/videos/${createRes.body.slug}/retry-processing`)
+        .post(`/api/videos/${slug}/retry-processing`)
         .set('Authorization', `Bearer ${token}`)
         .expect(409);
 
-      expect(res.body.error).toBe('VIDEO_STATUS_CONFLICT');
+      expect((res.body as unknown as Record<string, unknown>).error).toBe(
+        'VIDEO_STATUS_CONFLICT',
+      );
     });
   });
 
@@ -243,59 +283,63 @@ describe('Videos (e2e)', () => {
     it('should return 404 for non-ready stream', async () => {
       const token = await registerAndGetToken();
       const createRes = await createDraft(token);
+      const slug = (createRes.body as DraftResponse).slug;
 
       await request(app.getHttpServer())
-        .get(`/api/videos/${createRes.body.slug}/stream`)
+        .get(`/api/videos/${slug}/stream`)
         .expect(404);
     });
 
     it('should return 404 for non-ready download', async () => {
       const token = await registerAndGetToken();
       const createRes = await createDraft(token);
+      const slug = (createRes.body as DraftResponse).slug;
 
       await request(app.getHttpServer())
-        .get(`/api/videos/${createRes.body.slug}/download`)
+        .get(`/api/videos/${slug}/download`)
         .expect(404);
     });
 
     it('should return 404 for non-ready thumbnail', async () => {
       const token = await registerAndGetToken();
       const createRes = await createDraft(token);
+      const slug = (createRes.body as DraftResponse).slug;
 
       await request(app.getHttpServer())
-        .get(`/api/videos/${createRes.body.slug}/thumbnail`)
+        .get(`/api/videos/${slug}/thumbnail`)
         .expect(404);
     });
 
     it('should return 302 with presigned URL for ready video stream', async () => {
       const token = await registerAndGetToken();
       const createRes = await createDraft(token);
+      const slug = (createRes.body as DraftResponse).slug;
+      const storageKey = (createRes.body as DraftResponse).storageKey;
 
       await dataSource.query(
         `UPDATE "videos" SET status = 'ready', thumbnail_key = $1 WHERE slug = $2`,
-        [`videos/${createRes.body.slug}/thumbnail.jpg`, createRes.body.slug],
+        [`videos/${slug}/thumbnail.jpg`, slug],
       );
 
       const res = await request(app.getHttpServer())
-        .get(`/api/videos/${createRes.body.slug}/stream`)
+        .get(`/api/videos/${slug}/stream`)
         .expect(302);
 
-      expect(res.headers.location).toContain(
-        `${createRes.body.storageKey}`,
-      );
+      expect(res.headers.location).toContain(storageKey);
     });
 
     it('should return 302 with Content-Disposition for download', async () => {
       const token = await registerAndGetToken();
       const createRes = await createDraft(token);
+      const slug = (createRes.body as DraftResponse).slug;
 
       await dataSource.query(
         `UPDATE "videos" SET status = 'ready' WHERE slug = $1`,
-        [createRes.body.slug],
+        [slug],
       );
 
       const res = await request(app.getHttpServer())
-        .get(`/api/videos/${createRes.body.slug}/download`)
+        .get(`/api/videos/${slug}/download`)
         .expect(302);
 
       expect(res.headers.location).toBeDefined();
@@ -304,15 +348,16 @@ describe('Videos (e2e)', () => {
     it('should return 302 for thumbnail of ready video', async () => {
       const token = await registerAndGetToken();
       const createRes = await createDraft(token);
+      const slug = (createRes.body as DraftResponse).slug;
+      const thumbnailKey = `videos/${slug}/thumbnail.jpg`;
 
-      const thumbnailKey = `videos/${createRes.body.slug}/thumbnail.jpg`;
       await dataSource.query(
         `UPDATE "videos" SET status = 'ready', thumbnail_key = $1 WHERE slug = $2`,
-        [thumbnailKey, createRes.body.slug],
+        [thumbnailKey, slug],
       );
 
       const res = await request(app.getHttpServer())
-        .get(`/api/videos/${createRes.body.slug}/thumbnail`)
+        .get(`/api/videos/${slug}/thumbnail`)
         .expect(302);
 
       expect(res.headers.location).toContain(thumbnailKey);
@@ -323,32 +368,33 @@ describe('Videos (e2e)', () => {
     it('should return 404 for non-ready when anonymous', async () => {
       const token = await registerAndGetToken();
       const createRes = await createDraft(token);
+      const slug = (createRes.body as DraftResponse).slug;
 
-      await request(app.getHttpServer())
-        .get(`/api/videos/${createRes.body.slug}`)
-        .expect(404);
+      await request(app.getHttpServer()).get(`/api/videos/${slug}`).expect(404);
     });
 
     it('should return 200 with full metadata for ready video', async () => {
       const token = await registerAndGetToken();
       const createRes = await createDraft(token);
+      const slug = (createRes.body as DraftResponse).slug;
 
       await dataSource.query(
         `UPDATE "videos" SET status = 'ready', duration = 120, resolution = '1920x1080' WHERE slug = $1`,
-        [createRes.body.slug],
+        [slug],
       );
 
       const res = await request(app.getHttpServer())
-        .get(`/api/videos/${createRes.body.slug}`)
+        .get(`/api/videos/${slug}`)
         .expect(200);
 
-      expect(res.body).toHaveProperty('id');
-      expect(res.body).toHaveProperty('slug', createRes.body.slug);
-      expect(res.body).toHaveProperty('status', 'ready');
-      expect(res.body).toHaveProperty('duration', 120);
-      expect(res.body).toHaveProperty('resolution', '1920x1080');
-      expect(res.body).toHaveProperty('channel');
-      expect(res.body.channel).toHaveProperty('nickname');
+      const body = res.body as Record<string, unknown>;
+      expect(body).toHaveProperty('id');
+      expect(body).toHaveProperty('slug', slug);
+      expect(body).toHaveProperty('status', 'ready');
+      expect(body).toHaveProperty('duration', 120);
+      expect(body).toHaveProperty('resolution', '1920x1080');
+      expect(body).toHaveProperty('channel');
+      expect((body.channel as Record<string, unknown>).nickname).toBeDefined();
     });
   });
 });

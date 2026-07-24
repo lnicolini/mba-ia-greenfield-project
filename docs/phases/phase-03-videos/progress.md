@@ -75,6 +75,7 @@
   - VideosService has 7 integration tests (confirmUpload + retryProcessing with real Redis/DB)
   - Migration integration test updated to include CreateVideos + AddVideoIndexes migrations
   - AddVideoIndexes migration adds composite index (channel_id, created_at) and index on status
+  - Lint da Fase 03 corrigido: todos os arquivos do módulo vídeos, worker e testes E2E passam sem erros/warnings
   - Lint has pre-existing warnings in auth files (not introduced by Phase 03)
   - `cleanAllTables` updated to delete from `videos` before `channels` (FK constraint order)
   - All 11 test entity arrays updated to include `Video` (required by `Channel.videos` @OneToMany)
