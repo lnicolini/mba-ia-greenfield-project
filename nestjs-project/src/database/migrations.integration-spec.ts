@@ -7,6 +7,7 @@ import { VerificationToken } from '../auth/entities/verification-token.entity';
 import { CreateUsersAndChannels1775687773260 } from './migrations/1775687773260-CreateUsersAndChannels';
 import { CreateAuthTokens1777579850478 } from './migrations/1777579850478-CreateAuthTokens';
 import { CreateVideos1784903540668 } from './migrations/1784903540668-CreateVideos';
+import { AddVideoIndexes1784918968046 } from './migrations/1784918968046-AddVideoIndexes';
 import { createTestDataSource } from '../test/create-test-data-source';
 
 const MANAGED_TABLES = [
@@ -29,6 +30,7 @@ describe('Database migrations (integration)', () => {
           CreateUsersAndChannels1775687773260,
           CreateAuthTokens1777579850478,
           CreateVideos1784903540668,
+          AddVideoIndexes1784918968046,
         ],
       },
     );
@@ -57,7 +59,7 @@ describe('Database migrations (integration)', () => {
   it('should apply all migrations and create all five tables', async () => {
     const ranMigrations = await dataSource.runMigrations();
 
-    expect(ranMigrations).toHaveLength(3);
+    expect(ranMigrations).toHaveLength(4);
 
     const result = await dataSource.query<{ table_name: string }[]>(
       `SELECT table_name FROM information_schema.tables
@@ -76,7 +78,10 @@ describe('Database migrations (integration)', () => {
     ]);
   });
 
-  it('should revert the last migration and remove videos table', async () => {
+  it('should revert migrations and remove videos table and indexes', async () => {
+    // Undo index migration first
+    await dataSource.undoLastMigration();
+    // Undo CreateVideos migration
     await dataSource.undoLastMigration();
 
     const result = await dataSource.query<{ table_name: string }[]>(
