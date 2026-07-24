@@ -34,10 +34,11 @@
 
 ### SI-03.6 — Confirm Upload Endpoint and Queue Integration
 - **Status:** completed
-- **Tests:** 18 passing (10 unit + 8 E2E)
+- **Tests:** 25 passing (10 unit + 7 integration + 8 E2E)
 - **Observations:**
   - Added BullModule.forRootAsync with redis config from queue.config.ts
   - Service now enqueues BullMQ job on confirm-upload with videoId, slug, storageKey
+  - Integration tests cover: status transition, BullMQ job enqueued with real Redis, conflict/ownership errors
 
 ### SI-03.7 — Video Worker (FFmpeg Processing)
 - **Status:** completed
@@ -49,11 +50,11 @@
 
 ### SI-03.8 — Streaming, Download, and Thumbnail Endpoints
 - **Status:** completed
-- **Tests:** 15 passing (E2E)
+- **Tests:** 19 passing (E2E)
 - **Observations:**
   - Public GET endpoints with @Redirect() to presigned MinIO URLs
   - Non-ready videos return 404 (VideoNotReadyException)
-  - Happy-path tests verify 302 redirects for ready videos with thumbnail_key
+  - Happy-path tests verify 302 redirects for ready videos (stream, download, thumbnail)
   - MinIO presignedUrl is client-side crypto, no server call needed
 
 ### SI-03.9 — Video Metadata and Retry Endpoints
@@ -66,18 +67,20 @@
 
 ### SI-03.10 — Definition of Done
 - **Status:** completed
-- **Tests:** 172 unit/int + 67 E2E passing, tsc 0 errors
+- **Tests:** 179 unit/int + 71 E2E passing, tsc 0 errors
 - **Observations:**
   - CLAUDE.md updated with Videos section (module, endpoints, worker, infra)
   - library-refs.md created with 6 libraries documented
-  - Worker processor now has 9 unit tests covering success/failure paths
-  - Migration integration test updated to include CreateVideos migration and cleanup enum types
+  - Worker processor has 9 unit tests covering success/failure paths
+  - VideosService has 7 integration tests (confirmUpload + retryProcessing with real Redis/DB)
+  - Migration integration test updated to include CreateVideos + AddVideoIndexes migrations
+  - AddVideoIndexes migration adds composite index (channel_id, created_at) and index on status
   - Lint has pre-existing warnings in auth files (not introduced by Phase 03)
   - `cleanAllTables` updated to delete from `videos` before `channels` (FK constraint order)
   - All 11 test entity arrays updated to include `Video` (required by `Channel.videos` @OneToMany)
   - `retryProcessing` now re-enqueues BullMQ job after status transition
   - `VideoNotReadyException` (404) used for non-ready video access; `VideoStatusConflictException` (409) for invalid transitions
   - Metadata endpoint differentiates owner (includes status + processingError) vs anonymous (404 for non-ready)
-  - E2E tests: 15 tests covering create, confirm, retry, streaming/download/thumbnail, and metadata
+  - E2E tests: 19 tests covering create, confirm, retry, streaming/download/thumbnail (happy path + errors), and metadata
   - Dockerfile.dev: ffmpeg installed; worker:dev script added to package.json
   - jest-e2e.json: `maxWorkers: 1` for serial E2E execution; throttler storage cleared in beforeEach

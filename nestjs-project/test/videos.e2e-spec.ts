@@ -266,6 +266,57 @@ describe('Videos (e2e)', () => {
         .get(`/api/videos/${createRes.body.slug}/thumbnail`)
         .expect(404);
     });
+
+    it('should return 302 with presigned URL for ready video stream', async () => {
+      const token = await registerAndGetToken();
+      const createRes = await createDraft(token);
+
+      await dataSource.query(
+        `UPDATE "videos" SET status = 'ready', thumbnail_key = $1 WHERE slug = $2`,
+        [`videos/${createRes.body.slug}/thumbnail.jpg`, createRes.body.slug],
+      );
+
+      const res = await request(app.getHttpServer())
+        .get(`/api/videos/${createRes.body.slug}/stream`)
+        .expect(302);
+
+      expect(res.headers.location).toContain(
+        `${createRes.body.storageKey}`,
+      );
+    });
+
+    it('should return 302 with Content-Disposition for download', async () => {
+      const token = await registerAndGetToken();
+      const createRes = await createDraft(token);
+
+      await dataSource.query(
+        `UPDATE "videos" SET status = 'ready' WHERE slug = $1`,
+        [createRes.body.slug],
+      );
+
+      const res = await request(app.getHttpServer())
+        .get(`/api/videos/${createRes.body.slug}/download`)
+        .expect(302);
+
+      expect(res.headers.location).toBeDefined();
+    });
+
+    it('should return 302 for thumbnail of ready video', async () => {
+      const token = await registerAndGetToken();
+      const createRes = await createDraft(token);
+
+      const thumbnailKey = `videos/${createRes.body.slug}/thumbnail.jpg`;
+      await dataSource.query(
+        `UPDATE "videos" SET status = 'ready', thumbnail_key = $1 WHERE slug = $2`,
+        [thumbnailKey, createRes.body.slug],
+      );
+
+      const res = await request(app.getHttpServer())
+        .get(`/api/videos/${createRes.body.slug}/thumbnail`)
+        .expect(302);
+
+      expect(res.headers.location).toContain(thumbnailKey);
+    });
   });
 
   describe('GET /api/videos/:slug (metadata)', () => {
@@ -276,6 +327,28 @@ describe('Videos (e2e)', () => {
       await request(app.getHttpServer())
         .get(`/api/videos/${createRes.body.slug}`)
         .expect(404);
+    });
+
+    it('should return 200 with full metadata for ready video', async () => {
+      const token = await registerAndGetToken();
+      const createRes = await createDraft(token);
+
+      await dataSource.query(
+        `UPDATE "videos" SET status = 'ready', duration = 120, resolution = '1920x1080' WHERE slug = $1`,
+        [createRes.body.slug],
+      );
+
+      const res = await request(app.getHttpServer())
+        .get(`/api/videos/${createRes.body.slug}`)
+        .expect(200);
+
+      expect(res.body).toHaveProperty('id');
+      expect(res.body).toHaveProperty('slug', createRes.body.slug);
+      expect(res.body).toHaveProperty('status', 'ready');
+      expect(res.body).toHaveProperty('duration', 120);
+      expect(res.body).toHaveProperty('resolution', '1920x1080');
+      expect(res.body).toHaveProperty('channel');
+      expect(res.body.channel).toHaveProperty('nickname');
     });
   });
 });
