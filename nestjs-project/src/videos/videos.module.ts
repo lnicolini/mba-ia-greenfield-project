@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigType } from '@nestjs/config';
-import { BullModule } from '@nestjs/bull';
+import { BullModule } from '@nestjs/bullmq';
 import { Video } from './entities/video.entity';
 import { Channel } from '../channels/entities/channel.entity';
 import { VideosService } from './videos.service';
@@ -19,7 +19,7 @@ import { VIDEO_PROCESSING_QUEUE } from './videos.constants';
       imports: [ConfigModule],
       inject: [queueConfig.KEY],
       useFactory: (qc: ConfigType<typeof queueConfig>) => ({
-        redis: {
+        connection: {
           host: qc.redis.host,
           port: qc.redis.port,
         },

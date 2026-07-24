@@ -13,7 +13,7 @@ import {
   VideoNotOwnerException,
   VideoStatusConflictException,
 } from '../common/exceptions/domain.exception';
-import { getQueueToken } from '@nestjs/bull';
+import { getQueueToken } from '@nestjs/bullmq';
 import {
   VIDEO_PROCESSING_JOB_NAME,
   VIDEO_PROCESSING_JOB_OPTIONS,

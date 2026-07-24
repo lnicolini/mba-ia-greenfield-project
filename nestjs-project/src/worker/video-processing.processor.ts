@@ -1,6 +1,7 @@
-import { Processor } from '@nestjs/bull';
+import { Inject } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import * as Minio from 'minio';
 import ffmpeg from 'fluent-ffmpeg';
@@ -11,7 +12,6 @@ import { Video } from '../videos/entities/video.entity';
 import type { ConfigType } from '@nestjs/config';
 import storageConfig from '../config/storage.config';
 import { VIDEO_PROCESSING_QUEUE } from '../videos/videos.constants';
-import { Inject } from '@nestjs/common';
 
 interface ProcessVideoPayload {
   videoId: string;
@@ -20,7 +20,7 @@ interface ProcessVideoPayload {
 }
 
 @Processor(VIDEO_PROCESSING_QUEUE)
-export class VideoProcessingProcessor {
+export class VideoProcessingProcessor extends WorkerHost {
   private minioClient: Minio.Client;
 
   constructor(
@@ -29,6 +29,7 @@ export class VideoProcessingProcessor {
     @Inject(storageConfig.KEY)
     private readonly storageConf: ConfigType<typeof storageConfig>,
   ) {
+    super();
     this.minioClient = new Minio.Client({
       endPoint: this.storageConf.endpoint,
       port: this.storageConf.port,

@@ -2,7 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigType } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { BullModule } from '@nestjs/bull';
+import { BullModule } from '@nestjs/bullmq';
 import { Video } from '../videos/entities/video.entity';
 import { VideoProcessingProcessor } from './video-processing.processor';
 import databaseConfig from '../config/database.config';
@@ -37,7 +37,10 @@ import { VIDEO_PROCESSING_QUEUE } from '../videos/videos.constants';
       imports: [ConfigModule],
       inject: [queueConfig.KEY],
       useFactory: (qc: ConfigType<typeof queueConfig>) => ({
-        redis: { host: qc.redis.host, port: qc.redis.port },
+        connection: {
+          host: qc.redis.host,
+          port: qc.redis.port,
+        },
       }),
     }),
     BullModule.registerQueue({ name: VIDEO_PROCESSING_QUEUE }),
