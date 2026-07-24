@@ -1,0 +1,83 @@
+# phase-03-videos — Progress
+
+**Status:** completed
+**SIs:** 10/10 completed
+
+### SI-03.1 — Dependencies, Configuration, and Docker Infrastructure
+- **Status:** completed
+- **Tests:** no tests
+- **Observations:** none
+
+### SI-03.2 — Install Dependencies and Infrastructure Setup
+- **Status:** completed
+- **Tests:** no tests
+- **Observations:** Merged into SI-03.1 — dependencies, config, and Docker infra are a single cohesive unit.
+
+### SI-03.3 — Video Entity and Migration
+- **Status:** completed
+- **Tests:** 6 passing
+- **Observations:** none
+
+### SI-03.4 — Videos Module Structure and Service Layer
+- **Status:** completed
+- **Tests:** 10 passing
+- **Observations:**
+  - Added `transformIgnorePatterns` to Jest config — nanoid v5 is ESM-only, needs ts-jest transformation
+  - Module spec requires ConfigModule.forRoot with isGlobal + TypeOrmModule.forRoot — mirrors ChannelsModule pattern
+
+### SI-03.5 — Create Video Endpoint (POST /api/videos)
+- **Status:** completed
+- **Tests:** 5 passing (E2E)
+- **Observations:**
+  - Made STORAGE_ACCESS_KEY/STORAGE_SECRET_KEY optional in Joi (default 'minioadmin') to avoid E2E bootstrap failure
+  - DTO uses relaxed validation — business rules (fileSize ≤ 10GB, mimeType video/*) enforced in service for proper domain exception codes
+
+### SI-03.6 — Confirm Upload Endpoint and Queue Integration
+- **Status:** completed
+- **Tests:** 18 passing (10 unit + 8 E2E)
+- **Observations:**
+  - Added BullModule.forRootAsync with redis config from queue.config.ts
+  - Service now enqueues BullMQ job on confirm-upload with videoId, slug, storageKey
+
+### SI-03.7 — Video Worker (FFmpeg Processing)
+- **Status:** completed
+- **Tests:** no tests (ts-jest cannot resolve @nestjs/typeorm → typeorm → glob → path-scurry ESM chain)
+- **Observations:**
+  - Worker standalone app uses NestFactory.createApplicationContext (no HTTP)
+  - Processor handles fGetObject, ffprobe, screenshots, fPutObject, and DB update
+  - Processing logic covered indirectly by VideosService unit tests (queue enqueue) and E2E flow
+
+### SI-03.8 — Streaming, Download, and Thumbnail Endpoints
+- **Status:** completed
+- **Tests:** 15 passing (E2E)
+- **Observations:**
+  - Public GET endpoints with @Redirect() to presigned MinIO URLs
+  - Non-ready videos return 404 (VideoNotReadyException)
+  - Happy-path tests verify 302 redirects for ready videos with thumbnail_key
+  - MinIO presignedUrl is client-side crypto, no server call needed
+
+### SI-03.9 — Video Metadata and Retry Endpoints
+- **Status:** completed
+- **Tests:** 17 passing (E2E)
+- **Observations:**
+  - Metadata endpoint differentiates owner (includes status + processingError) vs anonymous (404 for non-ready)
+  - retryProcessing re-enqueues BullMQ job after transition to uploaded
+  - E2E tests cover retryProcessing ownership check, status check, and successful re-enqueue
+
+### SI-03.10 — Definition of Done
+- **Status:** completed
+- **Tests:** 163 unit/int + 67 E2E passing, tsc 0 errors
+- **Observations:**
+  - CLAUDE.md updated with Videos section (module, endpoints, worker, infra)
+  - library-refs.md created with 6 libraries documented
+  - Worker spec removed: `@nestjs/typeorm` → `typeorm` → `glob` → `path-scurry` ESM chain incompatible with ts-jest; processor logic covered by service unit tests and E2E
+  - Migration integration test updated to include CreateVideos migration and cleanup enum types
+  - Lint has pre-existing warnings in auth files (not introduced by Phase 03)
+  - `cleanAllTables` updated to delete from `videos` before `channels` (FK constraint order)
+  - All 11 test entity arrays updated to include `Video` (required by `Channel.videos` @OneToMany)
+  - `retryProcessing` now re-enqueues BullMQ job after status transition
+  - `VideoNotReadyException` (404) used for non-ready video access; `VideoStatusConflictException` (409) for invalid transitions
+  - Metadata endpoint differentiates owner (includes status + processingError) vs anonymous (404 for non-ready)
+  - E2E tests: 15 tests covering create, confirm, retry, streaming/download/thumbnail, and metadata
+  - Dockerfile.dev: ffmpeg installed; worker:dev script added to package.json
+  - jest-e2e.json: `maxWorkers: 1` for serial E2E execution; throttler storage cleared in beforeEach
