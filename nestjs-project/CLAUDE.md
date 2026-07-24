@@ -156,6 +156,29 @@ NestJS with standard module structure. Source lives in `src/`, compiled output i
 - **Prettier:** single quotes, trailing commas everywhere
 - **ESLint:** `no-explicit-any` allowed; `no-floating-promises` and `no-unsafe-argument` are warnings
 
+## Videos Module
+
+**Endpoints** (prefix: `/api/videos`):
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `POST` | `/api/videos` | JWT | Create draft + presigned upload URL |
+| `POST` | `/api/videos/:slug/confirm-upload` | JWT | Confirm upload + enqueue processing |
+| `GET` | `/api/videos/:slug` | Public | Get video metadata (ready only) |
+| `GET` | `/api/videos/:slug/stream` | Public | 302 redirect to presigned streaming URL |
+| `GET` | `/api/videos/:slug/download` | Public | 302 redirect to presigned download URL |
+| `GET` | `/api/videos/:slug/thumbnail` | Public | 302 redirect to presigned thumbnail URL |
+| `POST` | `/api/videos/:slug/retry-processing` | JWT | Retry failed processing |
+
+**Upload flow:** Client requests presigned PUT URL → uploads directly to MinIO → calls confirm-upload → BullMQ job enqueued → worker processes with FFmpeg.
+
+**Video Worker** (`src/worker/`): Standalone NestJS app consuming `video-processing` BullMQ queue. Runs ffprobe (duration, resolution, codec) + thumbnail generation (10% frame, 320x240) via fluent-ffmpeg. Status lifecycle: draft → uploaded → processing → ready | failed.
+
+**Infrastructure** (in `compose.yaml`):
+- `minio` — S3-compatible object storage (ports 9000/9001)
+- `redis` — BullMQ message broker (port 6379)
+- `video-worker` — FFmpeg processing container (same codebase, standalone entry point)
+
 ## REST Conventions
 
 This is a RESTful API. All endpoints must follow standard REST conventions — correct HTTP methods, proper status codes, plural resource nouns, and consistent URL structure. Details are enforced via rules on controller files.
