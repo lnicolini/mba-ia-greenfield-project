@@ -1,0 +1,281 @@
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { App } from 'supertest/types';
+import { DataSource } from 'typeorm';
+import { AppModule } from '../src/app.module';
+import { AuthService } from '../src/auth/auth.service';
+import { DomainExceptionFilter } from '../src/common/filters/domain-exception.filter';
+import { ValidationExceptionFilter } from '../src/common/filters/validation-exception.filter';
+import { cleanAllTables } from '../src/test/create-test-data-source';
+import { ThrottlerStorage, ThrottlerStorageService } from '@nestjs/throttler';
+
+describe('Videos (e2e)', () => {
+  let app: INestApplication<App>;
+  let dataSource: DataSource;
+  let capturedToken = '';
+  let throttlerStorage: ThrottlerStorageService;
+
+  beforeAll(async () => {
+    const moduleFixture = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleFixture.createNestApplication();
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    app.useGlobalFilters(
+      new DomainExceptionFilter(),
+      new ValidationExceptionFilter(),
+    );
+    await app.init();
+
+    dataSource = moduleFixture.get(DataSource);
+    throttlerStorage =
+      moduleFixture.get<ThrottlerStorageService>(ThrottlerStorage);
+
+    const authService = app.get(AuthService);
+    const mailService = (authService as any).mailService;
+    jest
+      .spyOn(mailService, 'sendConfirmationEmail')
+      .mockImplementation(async (_e: string, _n: string, t: string) => {
+        capturedToken = t;
+      });
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  beforeEach(async () => {
+    capturedToken = '';
+    throttlerStorage.storage.clear();
+    await dataSource.query('DELETE FROM "videos"');
+    await cleanAllTables(dataSource);
+  });
+
+  let emailCounter = 0;
+
+  async function registerAndGetToken(): Promise<string> {
+    const email = `v_e2e_${++emailCounter}@test.com`;
+    const password = 'Test123!@#';
+
+    await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({ email, password });
+
+    await request(app.getHttpServer())
+      .get('/auth/confirm-email')
+      .query({ token: capturedToken });
+
+    const loginRes = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email, password });
+
+    return loginRes.body.access_token;
+  }
+
+  function createDraft(token: string, overrides: Record<string, unknown> = {}) {
+    return request(app.getHttpServer())
+      .post('/api/videos')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ fileSize: 1024, mimeType: 'video/mp4', ...overrides });
+  }
+
+  describe('POST /api/videos', () => {
+    it('should return 201 with slug and uploadUrl', async () => {
+      const token = await registerAndGetToken();
+
+      const res = await createDraft(token, { title: 'My Video' }).expect(201);
+
+      expect(res.body).toHaveProperty('id');
+      expect(res.body).toHaveProperty('slug');
+      expect(res.body.slug).toHaveLength(11);
+      expect(res.body).toHaveProperty('title', 'My Video');
+      expect(res.body).toHaveProperty('status', 'draft');
+      expect(res.body).toHaveProperty('storageKey');
+      expect(res.body).toHaveProperty('uploadUrl');
+    });
+
+    it('should return 401 without JWT', async () => {
+      await request(app.getHttpServer())
+        .post('/api/videos')
+        .send({ title: 'Test', fileSize: 1024, mimeType: 'video/mp4' })
+        .expect(401);
+    });
+
+    it('should return 400 for invalid mimeType', async () => {
+      const token = await registerAndGetToken();
+
+      const res = await request(app.getHttpServer())
+        .post('/api/videos')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ title: 'Test', fileSize: 1024, mimeType: 'image/png' })
+        .expect(400);
+
+      expect(res.body.error).toBe('INVALID_MIME_TYPE');
+    });
+
+    it('should return 413 for fileSize exceeding limit', async () => {
+      const token = await registerAndGetToken();
+
+      const res = await request(app.getHttpServer())
+        .post('/api/videos')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          title: 'Test',
+          fileSize: 20_000_000_000,
+          mimeType: 'video/mp4',
+        })
+        .expect(413);
+
+      expect(res.body.error).toBe('FILE_SIZE_EXCEEDED');
+    });
+
+    it('should default title to Untitled', async () => {
+      const token = await registerAndGetToken();
+
+      const res = await createDraft(token).expect(201);
+
+      expect(res.body.title).toBe('Untitled');
+    });
+  });
+
+  describe('POST /api/videos/:slug/confirm-upload', () => {
+    it('should confirm upload and return status uploaded', async () => {
+      const token = await registerAndGetToken();
+      const createRes = await createDraft(token);
+
+      const res = await request(app.getHttpServer())
+        .post(`/api/videos/${createRes.body.slug}/confirm-upload`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      expect(res.body.status).toBe('uploaded');
+    });
+
+    it('should return 409 when status is not draft', async () => {
+      const token = await registerAndGetToken();
+      const createRes = await createDraft(token);
+
+      await request(app.getHttpServer())
+        .post(`/api/videos/${createRes.body.slug}/confirm-upload`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      const res = await request(app.getHttpServer())
+        .post(`/api/videos/${createRes.body.slug}/confirm-upload`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(409);
+
+      expect(res.body.error).toBe('VIDEO_STATUS_CONFLICT');
+    });
+
+    it('should return 403 for non-owner', async () => {
+      const token1 = await registerAndGetToken();
+      const createRes = await createDraft(token1);
+
+      const token2 = await registerAndGetToken();
+      const res = await request(app.getHttpServer())
+        .post(`/api/videos/${createRes.body.slug}/confirm-upload`)
+        .set('Authorization', `Bearer ${token2}`)
+        .expect(403);
+
+      expect(res.body.error).toBe('VIDEO_NOT_OWNER');
+    });
+  });
+
+  describe('POST /api/videos/:slug/retry-processing', () => {
+    it('should re-enqueue a failed video', async () => {
+      const token = await registerAndGetToken();
+      const createRes = await createDraft(token);
+
+      await dataSource.query(
+        'UPDATE "videos" SET status = $1 WHERE slug = $2',
+        ['failed', createRes.body.slug],
+      );
+
+      const res = await request(app.getHttpServer())
+        .post(`/api/videos/${createRes.body.slug}/retry-processing`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      expect(res.body.status).toBe('uploaded');
+    });
+
+    it('should return 403 for non-owner', async () => {
+      const token1 = await registerAndGetToken();
+      const createRes = await createDraft(token1);
+
+      await dataSource.query(
+        'UPDATE "videos" SET status = $1 WHERE slug = $2',
+        ['failed', createRes.body.slug],
+      );
+
+      const token2 = await registerAndGetToken();
+      const res = await request(app.getHttpServer())
+        .post(`/api/videos/${createRes.body.slug}/retry-processing`)
+        .set('Authorization', `Bearer ${token2}`)
+        .expect(403);
+
+      expect(res.body.error).toBe('VIDEO_NOT_OWNER');
+    });
+
+    it('should return 409 for non-failed video', async () => {
+      const token = await registerAndGetToken();
+      const createRes = await createDraft(token);
+
+      const res = await request(app.getHttpServer())
+        .post(`/api/videos/${createRes.body.slug}/retry-processing`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(409);
+
+      expect(res.body.error).toBe('VIDEO_STATUS_CONFLICT');
+    });
+  });
+
+  describe('GET streaming, download, and thumbnail endpoints', () => {
+    it('should return 404 for non-ready stream', async () => {
+      const token = await registerAndGetToken();
+      const createRes = await createDraft(token);
+
+      await request(app.getHttpServer())
+        .get(`/api/videos/${createRes.body.slug}/stream`)
+        .expect(404);
+    });
+
+    it('should return 404 for non-ready download', async () => {
+      const token = await registerAndGetToken();
+      const createRes = await createDraft(token);
+
+      await request(app.getHttpServer())
+        .get(`/api/videos/${createRes.body.slug}/download`)
+        .expect(404);
+    });
+
+    it('should return 404 for non-ready thumbnail', async () => {
+      const token = await registerAndGetToken();
+      const createRes = await createDraft(token);
+
+      await request(app.getHttpServer())
+        .get(`/api/videos/${createRes.body.slug}/thumbnail`)
+        .expect(404);
+    });
+  });
+
+  describe('GET /api/videos/:slug (metadata)', () => {
+    it('should return 404 for non-ready when anonymous', async () => {
+      const token = await registerAndGetToken();
+      const createRes = await createDraft(token);
+
+      await request(app.getHttpServer())
+        .get(`/api/videos/${createRes.body.slug}`)
+        .expect(404);
+    });
+  });
+});
