@@ -21,19 +21,25 @@ Only start the NestJS dev server (`npm run start:dev`) when the user **explicitl
 This project runs inside Docker. Always use the container for development:
 
 ```bash
+# Build images with dependencies pre-installed (first time + after package.json changes)
+docker compose build
+
 # Start containers
 docker compose up -d
-
-# Install dependencies (first time only)
-docker compose exec nestjs-api npm install
 
 # Run the dev server (watch mode)
 docker compose exec nestjs-api npm run start:dev
 ```
 
+Dependencies are installed during `docker compose build` and isolated per container via anonymous volumes — each service (nestjs-api, video-worker) has its own `node_modules`. No race conditions, no `npm install` at startup.
+
 Services:
 - `nestjs-api` — NestJS API, port `3000`
+- `video-worker` — FFmpeg processing worker (BullMQ consumer)
 - `db` — PostgreSQL 17, port `5432`, database `streamtube`, user/password `streamtube`
+- `mailpit` — SMTP server + UI, ports `1025`/`8025`
+- `redis` — BullMQ message broker, port `6379`
+- `minio` — S3-compatible object storage, ports `9000`/`9001`
 
 All verification and teardown commands run on the **host machine**:
 
@@ -155,6 +161,29 @@ NestJS with standard module structure. Source lives in `src/`, compiled output i
 - **Decorators:** `emitDecoratorMetadata` + `experimentalDecorators` enabled — required for NestJS DI
 - **Prettier:** single quotes, trailing commas everywhere
 - **ESLint:** `no-explicit-any` allowed; `no-floating-promises` and `no-unsafe-argument` are warnings
+
+## Videos Module
+
+**Endpoints** (prefix: `/api/videos`):
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `POST` | `/api/videos` | JWT | Create draft + presigned upload URL |
+| `POST` | `/api/videos/:slug/confirm-upload` | JWT | Confirm upload + enqueue processing |
+| `GET` | `/api/videos/:slug` | Public | Get video metadata (ready only) |
+| `GET` | `/api/videos/:slug/stream` | Public | 302 redirect to presigned streaming URL |
+| `GET` | `/api/videos/:slug/download` | Public | 302 redirect to presigned download URL |
+| `GET` | `/api/videos/:slug/thumbnail` | Public | 302 redirect to presigned thumbnail URL |
+| `POST` | `/api/videos/:slug/retry-processing` | JWT | Retry failed processing |
+
+**Upload flow:** Client requests presigned PUT URL → uploads directly to MinIO → calls confirm-upload → BullMQ job enqueued → worker processes with FFmpeg.
+
+**Video Worker** (`src/worker/`): Standalone NestJS app consuming `video-processing` BullMQ queue. Runs ffprobe (duration, resolution, codec) + thumbnail generation (10% frame, 320x240) via fluent-ffmpeg. Status lifecycle: draft → uploaded → processing → ready | failed.
+
+**Infrastructure** (in `compose.yaml`):
+- `minio` — S3-compatible object storage (ports 9000/9001)
+- `redis` — BullMQ message broker (port 6379)
+- `video-worker` — FFmpeg processing container (same codebase, standalone entry point)
 
 ## REST Conventions
 

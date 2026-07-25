@@ -48,3 +48,49 @@ export class TokenReuseDetectedException extends DomainException {
     );
   }
 }
+
+export class VideoNotFoundException extends DomainException {
+  constructor() {
+    super('VIDEO_NOT_FOUND', 404, 'Video not found');
+  }
+}
+
+export class VideoNotReadyException extends DomainException {
+  constructor() {
+    super('VIDEO_NOT_READY', 404, 'Video is not yet available');
+  }
+}
+
+export class VideoNotOwnerException extends DomainException {
+  constructor() {
+    super('VIDEO_NOT_OWNER', 403, 'You do not own this video');
+  }
+}
+
+export class VideoStatusConflictException extends DomainException {
+  constructor() {
+    super(
+      'VIDEO_STATUS_CONFLICT',
+      409,
+      'Video status does not allow this operation',
+    );
+  }
+}
+
+export class FileSizeExceededException extends DomainException {
+  constructor() {
+    super('FILE_SIZE_EXCEEDED', 413, 'File size exceeds the 10 GiB limit');
+  }
+}
+
+export class InvalidMimeTypeException extends DomainException {
+  constructor() {
+    super('INVALID_MIME_TYPE', 400, 'Invalid video mime type');
+  }
+}
+
+export class PresignedUrlException extends DomainException {
+  constructor() {
+    super('PRESIGNED_URL_ERROR', 502, 'Failed to generate presigned URL');
+  }
+}

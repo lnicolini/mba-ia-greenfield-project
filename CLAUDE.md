@@ -23,7 +23,7 @@ See `docs/diagrams/software-arch.mermaid` for the full diagram. Key containers:
 - **Video Worker** (FFmpeg) → consumes jobs from queue, processes videos, updates DB and storage
 - **Database** (PostgreSQL) → users, channels, videos, comments, likes
 - **Object Storage** (S3/MinIO) → video files and thumbnails
-- **Message Queue** (TBD) → video processing job queue
+- **Message Queue** (BullMQ + Redis) → video processing job queue
 - **Email Service** (SMTP) → account confirmation and password recovery
 
 ## Docker Networking
@@ -105,3 +105,26 @@ Skip documentation lookup only for trivial operations such as:
 
 If a library is involved and there is uncertainty, documentation lookup is mandatory.
 If the documentation returned does not match the installed version, flag the discrepancy before proceeding.
+
+## Videos Module
+
+**Endpoints** (prefix: `/api/videos`):
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `POST` | `/api/videos` | JWT | Create draft + presigned upload URL |
+| `POST` | `/api/videos/:slug/confirm-upload` | JWT | Confirm upload + enqueue processing |
+| `GET` | `/api/videos/:slug` | Public | Get video metadata (ready only) |
+| `GET` | `/api/videos/:slug/stream` | Public | 302 redirect to presigned streaming URL |
+| `GET` | `/api/videos/:slug/download` | Public | 302 redirect to presigned download URL |
+| `GET` | `/api/videos/:slug/thumbnail` | Public | 302 redirect to presigned thumbnail URL |
+| `POST` | `/api/videos/:slug/retry-processing` | JWT | Retry failed processing |
+
+**Upload flow:** Client requests presigned PUT URL → uploads directly to MinIO → calls confirm-upload → BullMQ job enqueued → worker processes with FFmpeg.
+
+**Video Worker** (`src/worker/`): Standalone NestJS app consuming `video-processing` BullMQ queue. Runs ffprobe (duration, resolution, codec) + thumbnail generation (10% frame, 320x240) via fluent-ffmpeg. Status lifecycle: draft → uploaded → processing → ready | failed.
+
+**Infrastructure** (in `compose.yaml`):
+- `minio` — S3-compatible object storage (ports 9000/9001)
+- `redis` — BullMQ message broker (port 6379)
+- `video-worker` — FFmpeg processing container (same codebase, standalone entry point)

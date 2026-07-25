@@ -6,5 +6,9 @@
   "transform": {
     "^.+\\.(t|j)s$": "ts-jest"
   },
-  "setupFiles": ["dotenv/config"]
+  "transformIgnorePatterns": [
+    "node_modules/(?!.*(nanoid|minio|ioredis|bullmq|typeorm|@nestjs/typeorm|@nestjs/bull|glob|path-scurry|lru-cache|minipass))"
+  ],
+  "setupFiles": ["dotenv/config"],
+  "maxWorkers": 1
 }
