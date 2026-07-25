@@ -183,14 +183,25 @@ green-field-ia-project/
 │   ├── decisions/                       # Decisões técnicas por fase
 │   │   ├── technical-decisions-phase-01-configuracao-base.md
 │   │   ├── technical-decisions-phase-02-auth.md
-│   │   └── technical-decisions-phase-03-videos.md
+│   │   ├── technical-decisions-phase-02-auth-frontend.md
+│   │   ├── technical-decisions-phase-03-videos.md
+│   │   ├── technical-decisions-next-frontend-config-base.md
+│   │   ├── technical-decisions-next-frontend-msw-foundation.md
+│   │   ├── technical-decisions-next-frontend-openapi-typing.md
+│   │   └── technical-decisions-openapi-docs-nestjs.md
 │   ├── phases/                          # Planos e implementação por fase
 │   │   ├── phase-01-configuracao-base/
 │   │   ├── phase-02-auth/               # Auth (backend)
 │   │   ├── phase-02-auth-frontend/      # Auth (frontend)
 │   │   └── phase-03-videos/             # Upload e processamento de vídeos
+│   ├── inventories/                     # Inventários de telas
+│   ├── tasks/                           # Especificações de tarefas
+│   ├── design-system-pillars.md
+│   ├── design-system-ai-implementable.md
+│   ├── figma-audit.json                 # Auditoria de componentes Figma
 │   └── diagrams/
-│       └── software-arch.mermaid        # Diagrama de arquitetura (C4)
+│       ├── software-arch.mermaid        # Diagrama de arquitetura (C4)
+│       └── skills-workflow.mermaid      # Fluxo de trabalho das skills de IA
 ├── nestjs-project/                      # Backend API (NestJS 11)
 │   ├── src/
 │   │   ├── auth/                        # Cadastro, login, JWT, refresh, reset de senha
@@ -201,18 +212,25 @@ green-field-ia-project/
 │   │   ├── mail/                        # Envio de e-mails (templates Handlebars)
 │   │   ├── common/                      # Filtros, pipes e exceptions de domínio
 │   │   ├── config/                      # Configs namespaced (Joi)
-│   │   └── database/                    # data-source, migrations e seeds
+│   │   ├── database/                    # data-source, migrations e seeds
+│   │   └── swagger/                     # Configuração do Swagger
 │   ├── test/                            # Testes e2e
+│   ├── scripts/                         # Scripts de teste manual
 │   ├── compose.yaml                     # Docker Compose (API + PostgreSQL + Mailpit + Redis + MinIO + video worker)
 │   └── Dockerfile.dev
 ├── next-frontend/                       # Frontend (Next.js 16, App Router)
 │   ├── app/                             # Rotas, layouts, páginas e Route Handlers BFF
 │   ├── components/                      # Componentes de auth, UI (shadcn) e ícones
+│   ├── hooks/                           # Custom React hooks
 │   ├── lib/                             # env, api (openapi-fetch), auth/session
 │   ├── mocks/                           # MSW (handlers + server)
 │   ├── tests/                           # E2E (Playwright)
+│   ├── specs/                           # Especificações de cobertura de testes
+│   ├── public/                          # Assets estáticos
 │   ├── compose.yaml                     # Docker Compose (dev server)
 │   └── Dockerfile.dev
+├── scripts/                             # Scripts utilitários
+├── whiteboard.svg                       # Quadro branco do projeto
 ├── CLAUDE.md                            # Instruções para IA
 ├── FC Tube.fig                          # Design system do projeto (Figma)
 └── README.md
