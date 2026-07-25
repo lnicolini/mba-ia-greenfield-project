@@ -1,24 +1,8 @@
 # StreamTube — Plataforma de Compartilhamento de Vídeos
 
-Projeto da disciplina **Desenvolvimento de Aplicações de IA** do MBA de Engenharia de Software com IA da [Full Cycle](https://fullcycle.com.br).
+Fork do projeto [mba-ia-greenfield-project](https://github.com/devfullcycle/mba-ia-greenfield-project) da [Full Cycle](https://fullcycle.com.br).
 
 Este é um projeto greenfield desenvolvido para demonstrar como construir uma aplicação do zero utilizando IA de forma adequada no processo de desenvolvimento.
-
-## Professor
-
-<a href="https://github.com/argentinaluiz">
-    <img src="https://avatars.githubusercontent.com/u/4926329?v=4?s=100" width="100px;" alt=""/>
-    <br />
-    <sub>
-        <b>Luiz Carlos</b>
-    </sub>
-</a>
-
----
-
-## Quadro Branco
-
-- [Quadro Branco](./whiteboard.png)
 
 ---
 
@@ -33,7 +17,7 @@ Contém os fundamentos visuais do StreamTube — tokens (cores, tipografia, espa
 ## 📋 Pré-requisitos
 
 - Docker e Docker Compose
-- Node.js v25+ (para rodar os testes E2E do Playwright no host)
+- Node.js v25+ (apenas para testes E2E do Playwright no frontend; o backend roda 100% em Docker)
 - npm
 
 ## 🏗️ Arquitetura
@@ -54,7 +38,7 @@ O diagrama de arquitetura completo (C4) está em `docs/diagrams/software-arch.me
 
 Os dois subprojetos têm stacks Docker **separadas**. Suba primeiro o backend, rode as migrations e depois o frontend.
 
-### 1. Backend (NestJS + PostgreSQL + Mailpit)
+### 1. Backend (NestJS + PostgreSQL + Mailpit + Redis + MinIO + Video Worker)
 
 ```bash
 cd nestjs-project
@@ -69,7 +53,7 @@ docker compose exec nestjs-api npm install
 docker compose exec nestjs-api npm run migration:run
 
 # Sobe o servidor de desenvolvimento em watch mode
-docker compose exec -d nestjs-api npm run start:dev
+docker compose exec nestjs-api npm run start:dev
 ```
 
 Serviços disponíveis:
@@ -182,10 +166,15 @@ Endpoints da API (`nestjs-project`):
 green-field-ia-project/
 ├── docs/
 │   ├── project-plan.md                  # Planejamento geral do projeto
+│   ├── decisions/                       # Decisões técnicas por fase
+│   │   ├── technical-decisions-phase-01-configuracao-base.md
+│   │   ├── technical-decisions-phase-02-auth.md
+│   │   └── technical-decisions-phase-03-videos.md
 │   ├── phases/                          # Planos e implementação por fase
 │   │   ├── phase-01-configuracao-base/
 │   │   ├── phase-02-auth/               # Auth (backend)
-│   │   └── phase-02-auth-frontend/      # Auth (frontend)
+│   │   ├── phase-02-auth-frontend/      # Auth (frontend)
+│   │   └── phase-03-videos/             # Upload e processamento de vídeos
 │   └── diagrams/
 │       └── software-arch.mermaid        # Diagrama de arquitetura (C4)
 ├── nestjs-project/                      # Backend API (NestJS 11)
@@ -212,7 +201,6 @@ green-field-ia-project/
 │   └── Dockerfile.dev
 ├── CLAUDE.md                            # Instruções para IA
 ├── FC Tube.fig                          # Design system do projeto (Figma)
-├── whiteboard.png                       # Quadro branco do projeto
 └── README.md
 ```
 
@@ -237,7 +225,7 @@ Detalhes completos em `docs/project-plan.md`.
 | Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS 4, shadcn/ui, React Hook Form + Zod, iron-session, openapi-fetch |
 | Backend | NestJS 11, TypeScript, TypeORM, JWT, Argon2, BullMQ, Mailer (Handlebars) |
 | Banco de Dados | PostgreSQL 17 |
-| Fila / Cache | Redis 7 |
+| Fila | BullMQ (Redis 7 + ioredis) |
 | Object Storage | MinIO (compatível com S3) |
 | Processamento de Vídeo | FFmpeg, fluent-ffmpeg |
 | Geração de IDs | nanoid |
