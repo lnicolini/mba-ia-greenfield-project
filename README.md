@@ -48,6 +48,7 @@ cd nestjs-project
 docker compose build
 
 # Sobe API, banco, Mailpit, Redis, MinIO e video worker
+# Garanta que o .env existe (veja .env.example)
 docker compose up -d
 
 # Cria o schema do banco (obrigatório — synchronize está desabilitado)
