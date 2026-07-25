@@ -172,6 +172,8 @@ Endpoints da API (`nestjs-project`):
 | `GET /api/videos/:slug/thumbnail` | Pública | Redireciona 302 para URL do thumbnail |
 | `POST /api/videos/:slug/retry-processing` | JWT | Reprocessa vídeo com falha |
 
+> **Testes manuais:** scripts de verificação do fluxo completo de upload e processamento estão disponíveis em [`nestjs-project/scripts/manual-tests/`](nestjs-project/scripts/manual-tests/). Execute `01-generate-test-video.sh` para gerar um vídeo de teste e `02-run-full-video-flow.sh` para rodar o fluxo ponta a ponta (cadastro, upload, processamento e endpoints públicos).
+
 ## 🛠️ Estrutura do Projeto
 
 ```
