@@ -91,12 +91,20 @@ A aplicação ficará disponível em **http://localhost:3001**.
 
 ```bash
 cd nestjs-project
-docker compose exec nestjs-api npm test               # unitários + integração
-docker compose exec nestjs-api npm run test:e2e       # end-to-end (HTTP via supertest)
-docker compose exec nestjs-api npm run test:cov       # cobertura
+
+# Unitários + integração (sempre com --runInBand para evitar conflitos no banco compartilhado)
+docker compose exec nestjs-api npm test -- --runInBand
+
+# End-to-end (já roda com --runInBand via test/jest-e2e.json)
+docker compose exec nestjs-api npm run test:e2e
+
+# Cobertura
+docker compose exec nestjs-api npm run test:cov
 ```
 
-Sufixos: `*.spec.ts` (unitário), `*.integration-spec.ts` (integração com banco real), `*.e2e-spec.ts` (end-to-end). Testes de integração/e2e rodam com `--runInBand`.
+> **Observação:** o `npm test` executa tanto `*.spec.ts` quanto `*.integration-spec.ts`. Como os testes de integração compartilham o mesmo banco PostgreSQL, a execução paralela (padrão do Jest) pode causar erros intermitentes de FK, deadlocks e contaminação de estado. Sempre use `--runInBand` para rodar as suites serializadas.
+
+Sufixos: `*.spec.ts` (unitário), `*.integration-spec.ts` (integração com banco real), `*.e2e-spec.ts` (end-to-end).
 
 ### Frontend (Vitest + Playwright)
 
