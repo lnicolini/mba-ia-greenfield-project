@@ -21,19 +21,25 @@ Only start the NestJS dev server (`npm run start:dev`) when the user **explicitl
 This project runs inside Docker. Always use the container for development:
 
 ```bash
+# Build images with dependencies pre-installed (first time + after package.json changes)
+docker compose build
+
 # Start containers
 docker compose up -d
-
-# Install dependencies (first time only)
-docker compose exec nestjs-api npm install
 
 # Run the dev server (watch mode)
 docker compose exec nestjs-api npm run start:dev
 ```
 
+Dependencies are installed during `docker compose build` and isolated per container via anonymous volumes — each service (nestjs-api, video-worker) has its own `node_modules`. No race conditions, no `npm install` at startup.
+
 Services:
 - `nestjs-api` — NestJS API, port `3000`
+- `video-worker` — FFmpeg processing worker (BullMQ consumer)
 - `db` — PostgreSQL 17, port `5432`, database `streamtube`, user/password `streamtube`
+- `mailpit` — SMTP server + UI, ports `1025`/`8025`
+- `redis` — BullMQ message broker, port `6379`
+- `minio` — S3-compatible object storage, ports `9000`/`9001`
 
 All verification and teardown commands run on the **host machine**:
 

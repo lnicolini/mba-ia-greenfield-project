@@ -43,11 +43,12 @@ Os dois subprojetos têm stacks Docker **separadas**. Suba primeiro o backend, r
 ```bash
 cd nestjs-project
 
+# Constrói as imagens com as dependências já instaladas (obrigatório na primeira vez
+# e sempre que package.json for alterado)
+docker compose build
+
 # Sobe API, banco, Mailpit, Redis, MinIO e video worker
 docker compose up -d
-
-# Instala dependências (apenas na primeira vez)
-docker compose exec nestjs-api npm install
 
 # Cria o schema do banco (obrigatório — synchronize está desabilitado)
 docker compose exec nestjs-api npm run migration:run
@@ -55,6 +56,8 @@ docker compose exec nestjs-api npm run migration:run
 # Sobe o servidor de desenvolvimento em watch mode
 docker compose exec nestjs-api npm run start:dev
 ```
+
+> O `npm install` é executado durante o `docker compose build`, não no startup dos containers. Cada serviço (API e video worker) tem seu próprio `node_modules` isolado via volume anônimo — sem condição de corrida. Após o primeiro build, `docker compose up -d` sobe tudo instantaneamente. Reconstrua com `docker compose build` apenas quando `package.json` mudar.
 
 Serviços disponíveis:
 
