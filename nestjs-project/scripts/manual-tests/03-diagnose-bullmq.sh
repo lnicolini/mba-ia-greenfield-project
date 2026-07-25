@@ -23,9 +23,13 @@ echo "==> BullMQ queue diagnostics for '${QUEUE}'"
 # Queue state from Redis (BullMQ default key prefix is "bull:")
 # ---------------------------------------------------------------------------
 echo "    Redis key counts:"
-for key in wait active completed failed delayed; do
-  count=$(docker compose exec redis redis-cli "${PREFIX}:${key}" 2>/dev/null | tr -d '\r' || echo "ERR")
-  echo "      ${PREFIX}:${key} = ${count}"
+for key in wait active; do
+  count=$(docker compose exec redis redis-cli LLEN "${PREFIX}:${key}" 2>/dev/null | tr -d '\r' || echo "ERR")
+  echo "      ${PREFIX}:${key} (list) = ${count}"
+done
+for key in completed failed delayed; do
+  count=$(docker compose exec redis redis-cli ZCARD "${PREFIX}:${key}" 2>/dev/null | tr -d '\r' || echo "ERR")
+  echo "      ${PREFIX}:${key} (sorted set) = ${count}"
 done
 
 echo "    Raw Redis keys matching ${PREFIX}:*"
