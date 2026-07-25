@@ -32,8 +32,10 @@ Entregar o pipeline completo de upload e processamento de vídeos: upload de at�
 - Update `src/config/env.validation.ts` — add new env variables (STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY required; others with defaults). Append defaults to `.env.example`
 - Add MinIO service to `compose.yaml`: image `minio/minio`, ports `9000:9000` + `9001:9001`, command `server /data --console-address ":9001"`, healthcheck on `/minio/health/live`, volume for `/data`, env MINIO_ROOT_USER/MINIO_ROOT_PASSWORD
 - Add Redis service to `compose.yaml`: image `redis:7-alpine`, ports `6379:6379`, healthcheck `redis-cli ping`
-- Add video-worker service to `compose.yaml`: uses same `Dockerfile.dev`, command `npm run worker:dev`, depends_on db + redis + minio, mounts same source volume
+- Add video-worker service to `compose.yaml`: uses same `Dockerfile.dev`, command `npm run worker:dev`, depends_on db + redis + minio, mounts same source volume with anonymous volume `/home/node/app/node_modules` for dependency isolation per container
+- Add anonymous volume `/home/node/app/node_modules` to `nestjs-api` service to isolate dependencies from video-worker
 - Update `nestjs-api` depends_on to include redis and minio
+- Update `Dockerfile.dev`: add `COPY package.json package-lock.json ./` and `RUN npm install` to install dependencies at image build time (eliminates `npm install` at container startup and race condition on shared `node_modules`)
 
 **Dependencies:** None
 
